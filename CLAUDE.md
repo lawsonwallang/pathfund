@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Pathfund ranks scholarships by how well they fit a student's plain-English profile. It uses embeddings and does not rely on keyword overlap. Milestone 1 is done: a command-line semantic search over sample data. The next milestone is eligibility filtering (hybrid search), which comes before pgvector storage in PostgreSQL. After those come a FastAPI search endpoint, scraping and deduplicating real listings, and a web frontend.
+Pathfund ranks scholarships by how well they fit a student's plain-English profile. It uses embeddings and does not rely on keyword overlap. Done so far: command-line semantic search (1), eligibility filtering / hybrid search (2), and storage in PostgreSQL with pgvector (3). Still to come: a FastAPI search endpoint, scraping and deduplicating real listings, and a web frontend. The README milestone table is the source of truth for status.
 
 ## Product focus
 
@@ -17,24 +17,27 @@ Hybrid search here means filtering scholarships on structured eligibility fields
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+python load_scholarships.py                                 # (re)load JSON into Postgres; rerun after editing data/scholarships.json
 python search.py                                            # default student (data/students/houston_cs.json), its "about" text
 python search.py "first gen CS student who works retail"    # your text, default student's eligibility fields
 python search.py --student data/students/dallas_nursing.json --top 8 --show-excluded
 ```
 
-The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. There are no tests, linter, or build step yet.
+The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. There are no tests, linter, or build step yet.
 
 ## Architecture
 
-All logic lives in `search.py`. The pipeline is: load scholarships + student → `check_eligibility` filter → `scholarship_to_text` (joins name, description, and eligibility text) → `embed` the survivors → dot product → add `LOCAL_BOOST` → top-k.
-
-- `check_eligibility` returns `(reason, notes)`: a reason means excluded. Rules for a blank student field differ on purpose:
-  - level, major, school, GPA, state, county, city: a blank field never excludes (discovery tool; better to show than wrongly hide).
-  - `requirements` keys (gender, first_gen, ...): a blank field keeps the award but adds a "check eligibility: requires X" note. A filled-in value that doesn't match excludes it.
-- `locality()` picks the most specific restriction (school > city > county > state > national). The boost applies only if the student filled in that same field, so it's only given when the match is actually confirmed.
-- `embed()` L2-normalizes the vectors, so the dot product in `search()` equals cosine similarity. Keep vectors normalized if you change the storage or scoring code. This matters for the pgvector move.
-- `search()` currently re-embeds every scholarship on each query. The pgvector milestone is meant to replace this with precomputed embeddings.
-- Changing `scholarship_to_text` or `MODEL_NAME` changes every embedding. Any stored vectors would then need to be regenerated.
+- `schema.sql`: the `scholarships` table (JSON fields as columns, list fields as `text[]`, `requirements` as `jsonb`, `embedding vector(384)`). No vector index on purpose: exact scan is instant at this size, and an approximate index combined with a `WHERE` filter can return fewer rows.
+- `load_scholarships.py`: runs `schema.sql`, embeds every scholarship once, then `TRUNCATE` + insert in one transaction so the table mirrors the JSON. It reuses `scholarship_to_text`, `embed` and `to_vector_literal` from `search.py`. Vectors go to Postgres as text cast with `::vector` (no `pgvector` Python package).
+- `search.py`: embeds only the profile, then runs SQL. `CHECKED_SQL` (a CTE shared by `RANKED_SQL` and `ELIGIBILITY_SQL`) computes for each row:
+  - `reason` (NULL = eligible). Rules for a blank student field differ on purpose:
+    - level, major, school, GPA, state, county, city: a blank field never excludes (discovery tool; better to show than wrongly hide).
+    - `requirements` keys (gender, first_gen, ...): a blank field keeps the award but adds a "check eligibility: requires X" note. A filled-in value that doesn't match excludes it.
+  - `notes` (requirements the student left blank) and `locality` (school > city > county > state > national).
+- Ranking: `1 - (embedding <=> query)` (cosine similarity) + a boost from `LOCAL_BOOST`. The boost applies only if the student filled in that same field, so it's only given when the match is actually confirmed. Ties break on `id`.
+- The SQL is commented rule by rule in plain English; keep it that way when changing it.
+- `embed()` L2-normalizes vectors. Keep stored vectors normalized.
+- Changing `scholarship_to_text` or `MODEL_NAME` changes every embedding: rerun `load_scholarships.py`. Changing a column in `schema.sql` needs `DROP TABLE scholarships;` first, because the schema uses `CREATE TABLE IF NOT EXISTS`.
 
 ## Data
 

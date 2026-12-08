@@ -21,6 +21,7 @@ Milestone 2 of 6: hybrid search (eligibility filters + semantic ranking) over sa
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python load_scholarships.py                         # embed scholarships once and store them in Postgres
 python search.py                                    # default sample student (Houston, CS)
 python search.py "first gen CS student who works retail and builds side projects"
 python search.py --student data/students/dallas_nursing.json --show-excluded
@@ -30,8 +31,12 @@ Student profiles live in `data/students/`. Scholarships the student isn't eligib
 
 The first run downloads a small embedding model (about 70 MB).
 
+You need PostgreSQL running locally with a database called `pathfund` and the [pgvector](https://github.com/pgvector/pgvector) extension enabled. To use a different database, set `DATABASE_URL` (for example `postgresql://user@host/dbname`). Rerun `load_scholarships.py` after editing `data/scholarships.json`.
+
 ## How it works
 
 Each scholarship is converted into an embedding, a list of numbers that represents its meaning. Your profile gets embedded the same way. Scholarships are ranked by cosine similarity between the two vectors, so "I work at CVS" can match a scholarship for "students with part time jobs" even with no shared keywords.
+
+Scholarship embeddings are computed once and stored in Postgres. At search time only your profile is embedded, and a single SQL query filters by eligibility and ranks by similarity.
 
 Note: `data/scholarships.json` is placeholder sample data. Real listings come in milestone 4.
