@@ -8,7 +8,7 @@ Pathfund ranks scholarships by how well they fit a student's plain-English profi
 
 ## Product focus
 
-Pathfund is for Texas college students: community college, undergraduate (four-year) and graduate. High school scholarships are out of scope for now. Prioritize local scholarships (city, county and school level), then statewide and national ones. Keep this in mind when designing data fields, filters, scrapers and ranking.
+Pathfund is for current Texas college students (already enrolled in community college, a four-year university, or graduate school). Awards for high school seniors, incoming freshmen, or faculty/staff are out of scope and should be filtered in the validation slice. Prioritize local scholarships (city, county and school level), then statewide and national ones. Keep this in mind when designing data fields, filters, scrapers and ranking.
 
 Hybrid search here means filtering scholarships on structured eligibility fields (location, school, level and so on) and then ranking the ones that pass by semantic similarity plus a small local boost.
 
