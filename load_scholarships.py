@@ -17,6 +17,9 @@ from search import DATA_PATH, DATABASE_URL, MODEL_NAME, embed, load_json, schola
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
+# Pathfund is for college students. "undergraduate" means a four-year school.
+ALLOWED_LEVELS = {"community_college", "undergraduate", "graduate"}
+
 INSERT_SQL = """
 INSERT INTO scholarships
     (id, name, description, eligibility, url,
@@ -29,8 +32,17 @@ VALUES
 """
 
 
+def check_levels(scholarships):
+    # Catch typos and out-of-scope levels (like high_school) before anything is loaded.
+    for s in scholarships:
+        unknown = set(s.get("level") or []) - ALLOWED_LEVELS
+        if unknown:
+            raise SystemExit(f"Scholarship {s['id']}: unknown level {sorted(unknown)}; allowed: {sorted(ALLOWED_LEVELS)}")
+
+
 def main():
     scholarships = load_json(DATA_PATH)
+    check_levels(scholarships)
 
     # Embed everything in one batch: the slow part, done once here instead of on every search.
     model = TextEmbedding(MODEL_NAME)

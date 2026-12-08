@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS scholarships (
     url          text NOT NULL,
 
     -- text[] is an array (list) of strings. An empty array '{}' means "no restriction".
-    level        text[] NOT NULL DEFAULT '{}',   -- e.g. {undergraduate,graduate}
+    level        text[] NOT NULL DEFAULT '{}',   -- community_college, undergraduate (four-year), graduate
     majors       text[] NOT NULL DEFAULT '{}',   -- e.g. {"computer science",nursing}
 
     -- A number with decimals. NULL (no value) means "no minimum GPA".
