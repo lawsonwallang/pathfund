@@ -1,0 +1,70 @@
+"""Load data/scholarships.json into PostgreSQL, embedding each scholarship once.
+
+Run this whenever data/scholarships.json changes:
+    python load_scholarships.py
+
+The table is emptied and refilled in a single transaction, so it always mirrors
+the JSON file, and if anything fails partway through the old data stays put.
+"""
+
+import json
+from pathlib import Path
+
+import psycopg
+from fastembed import TextEmbedding
+
+from search import DATA_PATH, DATABASE_URL, MODEL_NAME, embed, load_json, scholarship_to_text, to_vector_literal
+
+SCHEMA_PATH = Path(__file__).parent / "schema.sql"
+
+INSERT_SQL = """
+INSERT INTO scholarships
+    (id, name, description, eligibility, url,
+     level, majors, min_gpa, state, county, city, schools, requirements, embedding)
+VALUES
+    (%(id)s, %(name)s, %(description)s, %(eligibility)s, %(url)s,
+     %(level)s::text[], %(majors)s::text[], %(min_gpa)s::float8,
+     %(state)s, %(county)s, %(city)s, %(schools)s::text[],
+     %(requirements)s::jsonb, %(embedding)s::vector)
+"""
+
+
+def main():
+    scholarships = load_json(DATA_PATH)
+
+    # Embed everything in one batch: the slow part, done once here instead of on every search.
+    model = TextEmbedding(MODEL_NAME)
+    vectors = embed(model, [scholarship_to_text(s) for s in scholarships])
+
+    rows = [
+        {
+            "id": s["id"],
+            "name": s["name"],
+            "description": s["description"],
+            "eligibility": s["eligibility"],
+            "url": s["url"],
+            "level": s.get("level") or [],
+            "majors": s.get("majors") or [],
+            "min_gpa": s.get("min_gpa"),
+            "state": s.get("state"),
+            "county": s.get("county"),
+            "city": s.get("city"),
+            "schools": s.get("schools") or [],
+            "requirements": json.dumps(s.get("requirements") or {}),
+            "embedding": to_vector_literal(vector),
+        }
+        for s, vector in zip(scholarships, vectors)
+    ]
+
+    # Leaving the "with" block commits everything at once; an error rolls it all back.
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(SCHEMA_PATH.read_text())
+        conn.execute("TRUNCATE scholarships")
+        with conn.cursor() as cur:
+            cur.executemany(INSERT_SQL, rows)
+
+    print(f"Loaded {len(rows)} scholarships")
+
+
+if __name__ == "__main__":
+    main()
