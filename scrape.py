@@ -50,7 +50,11 @@ def main():
 
     today = date.today().isoformat()
     with_deadline = [s for s in scholarships if s["deadline"]]
+    by_section = {}
+    for s in scholarships:
+        by_section[s["section"]] = by_section.get(s["section"], 0) + 1
     print(f"\n{source['id']}: {len(scholarships)} scholarships")
+    print(f"  by section:       {', '.join(f'{k} {v}' for k, v in by_section.items()) or 'none'}")
     print(f"  with an amount:   {sum(1 for s in scholarships if s['amount'] is not None)}")
     print(f"  with a deadline:  {len(with_deadline)}")
     print(f"  deadline passed:  {sum(1 for s in with_deadline if s['deadline'] < today)} (before {today})")

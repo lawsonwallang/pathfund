@@ -189,8 +189,80 @@ def test_scrape_site_limit():
     fetcher = FakeFetcher(site_pages())
     scholarships = scrape_site(fetcher, f"{BASE}/opportunities", limit=2)
     assert len(scholarships) == 2
-    # 2 rows were already on page 1, so page 2 is never requested
+    # 2 rows were already on page 1, so page 2 and the extra sections are never requested
     assert f"{BASE}/?page=2" not in fetcher.requested
+    assert f"{BASE}/opportunities/external" not in fetcher.requested
+
+
+# --- extra sections: /opportunities/flexible and /opportunities/external ----
+
+def site_with_sections():
+    pages = site_pages()
+    pages[f"{BASE}/opportunities/flexible"] = fixture("academicworks_flexible.html")
+    pages[f"{BASE}/opportunities/external"] = fixture("academicworks_external.html")
+    return pages
+
+
+def test_scrape_site_visits_extra_sections_by_url():
+    fetcher = FakeFetcher(site_with_sections())
+    scrape_site(fetcher, f"{BASE}/opportunities")
+    assert f"{BASE}/opportunities/flexible" in fetcher.requested
+    assert f"{BASE}/opportunities/external" in fetcher.requested
+
+
+def test_every_record_is_tagged_with_its_section():
+    scholarships = scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")
+    by_url = {s["url"]: s["section"] for s in scholarships}
+    assert by_url[f"{BASE}/opportunities/1"] == "main"
+    assert by_url[f"{BASE}/opportunities/4"] == "main"       # from main's page 2
+    assert by_url[f"{BASE}/opportunities/10"] == "flexible"
+    assert by_url[f"{BASE}/opportunities/20"] == "external"
+    assert by_url[f"{BASE}/opportunities/21"] == "external"
+    assert all(s["section"] in {"main", "flexible", "external"} for s in scholarships)
+
+
+def test_scholarship_in_two_sections_is_kept_once():
+    # /opportunities/1 is on the main listing AND the external page
+    scholarships = scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")
+    urls = [s["url"] for s in scholarships]
+    assert urls.count(f"{BASE}/opportunities/1") == 1
+    assert len(urls) == len(set(urls))
+    # main (3 + 1) + flexible (1) + external (2 new; the duplicate is skipped)
+    assert len(scholarships) == 7
+    # The first section wins: it stays tagged "main"
+    first = next(s for s in scholarships if s["url"] == f"{BASE}/opportunities/1")
+    assert first["section"] == "main"
+
+
+def test_nothing_is_filtered_out():
+    # Grants, emergency funds and outside awards are all kept; validation decides later
+    names = {s["name"] for s in scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")}
+    assert "Sample: Emergency Assistance Fund" in names
+    assert "Sample: National Service Scholarship" in names
+
+
+def test_external_section_quirks():
+    scholarships = scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")
+    by_url = {s["url"]: s for s in scholarships}
+    national = by_url[f"{BASE}/opportunities/20"]
+    assert national["listing_status"] == "open"                 # "Visit by 02/04/2027"
+    assert national["listing_status_text"] == "Visit by 02/04/2027"
+    assert national["amount"] == 7000.0
+    essay = by_url[f"{BASE}/opportunities/21"]
+    assert essay["amount"] is None                              # a link, not an amount
+    assert essay["amount_text"] == "https://example.com/sample-scholarship"
+    flexible = by_url[f"{BASE}/opportunities/10"]
+    assert flexible["listing_status"] is None                   # blank status column
+    # One dollar figure, so it's parsed (like "Up to $5,000 per year" above);
+    # the "up to" wording stays in amount_text for the validation slice.
+    assert flexible["amount"] == 500.0
+    assert flexible["amount_text"] == "Awards up to $500"
+
+
+def test_missing_sections_are_fine():
+    # Most sites have an empty or missing flexible/external page
+    scholarships = scrape_site(FakeFetcher(site_pages()), f"{BASE}/opportunities")
+    assert {s["section"] for s in scholarships} == {"main"}
 
 
 def test_scrape_site_stops_at_empty_page():

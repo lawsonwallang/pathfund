@@ -5,6 +5,9 @@ HTML layout and one adapter works for all of them:
 
 - Listing pages (/opportunities, then ?page=2, ...) show a table with one row
   per scholarship: award amount, name + link, a short blurb, and a status.
+- Two more sections use the same table: /opportunities/flexible (often titled
+  "Grant Opportunities") and /opportunities/external (outside scholarships the
+  school passes along). Every record is tagged main, flexible or external.
 - Each opportunity page (/opportunities/12345) has the name and full
   description in a header, then label/value pairs written as
   <dl><dt>Award</dt><dd>$1,000.00</dd></dl>.
@@ -20,6 +23,11 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 MAX_LISTING_PAGES = 100  # safety net in case "next" links ever loop
+
+# Besides the main /opportunities listing, sites can have two more public
+# sections, reachable only from the site menu. Found by URL, not by page title,
+# because titles vary (sjcd calls flexible "Grant Opportunities").
+EXTRA_SECTIONS = ["flexible", "external"]
 
 
 def clean(text):
@@ -147,14 +155,11 @@ def parse_deadline(text):
         return None
 
 
-def scrape_site(fetcher, start_url, limit=None):
-    """Collect every listing row (following "next" links), then fetch each
-    opportunity page. Returns a list of scholarship dicts.
-
-    fetcher: anything with get(url) -> html or None (tests pass a fake one)
-    limit:   only the first N scholarships, for quick tries
-    """
-    rows, seen = [], set()
+def collect_section(fetcher, start_url, section, seen, limit=None):
+    """Listing rows for one section, following "next" links. Each row is
+    tagged with its section. URLs already in `seen` (e.g. a scholarship listed
+    in both main and external) are skipped, so the first section wins."""
+    rows = []
     url, pages = start_url, 0
     while url and pages < MAX_LISTING_PAGES:
         if limit is not None and len(rows) >= limit:
@@ -166,10 +171,29 @@ def scrape_site(fetcher, start_url, limit=None):
         page_rows, url = parse_listing(html, url)
         new_rows = [r for r in page_rows if r["url"] not in seen]
         if not new_rows:
-            break  # a page with nothing new means pagination went wrong; stop
+            break  # an empty page, or nothing new: past the end, so stop
         for r in new_rows:
             seen.add(r["url"])
+            r["section"] = section
         rows.extend(new_rows)
+    return rows
+
+
+def scrape_site(fetcher, start_url, limit=None):
+    """Collect every listing row from the main listing and the extra sections,
+    then fetch each opportunity page. Returns a list of scholarship dicts.
+
+    fetcher: anything with get(url) -> html or None (tests pass a fake one)
+    limit:   only the first N scholarships in total, for quick tries
+             (main comes first, so a small limit may never reach the extra sections)
+    """
+    seen = set()
+    rows = collect_section(fetcher, start_url, "main", seen, limit)
+    for section in EXTRA_SECTIONS:
+        remaining = None if limit is None else limit - len(rows)
+        if remaining is not None and remaining <= 0:
+            break
+        rows += collect_section(fetcher, f"{start_url.rstrip('/')}/{section}", section, seen, remaining)
 
     if limit is not None:
         rows = rows[:limit]
@@ -184,6 +208,7 @@ def scrape_site(fetcher, start_url, limit=None):
         scholarships.append({
             "name": detail.get("name") or row["name"],
             "url": row["url"],
+            "section": row["section"],  # main, flexible or external
             "amount": parse_amount(amount_text),
             "amount_text": amount_text,
             "deadline": parse_deadline(deadline_text),
