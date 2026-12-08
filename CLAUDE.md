@@ -8,7 +8,7 @@ Pathfund ranks scholarships by how well they fit a student's plain-English profi
 
 ## Product focus
 
-Pathfund is for Texas students. Prioritize local scholarships (city, county and school level), then statewide and national ones. Keep this in mind when designing data fields, filters, scrapers and ranking.
+Pathfund is for Texas college students: community college, undergraduate (four-year) and graduate. High school scholarships are out of scope for now. Prioritize local scholarships (city, county and school level), then statewide and national ones. Keep this in mind when designing data fields, filters, scrapers and ranking.
 
 Hybrid search here means filtering scholarships on structured eligibility fields (location, school, level and so on) and then ranking the ones that pass by semantic similarity plus a small local boost.
 
@@ -44,7 +44,7 @@ The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 M
 `data/scholarships.json` holds placeholder sample records. Every record must keep a `Sample:` name prefix and an `example.com` URL so nothing looks like a real listing; real school and place names go only in eligibility fields.
 
 Each record has `id`, `name`, `description`, `eligibility` (free text, embedded and shown), `url`, plus structured fields where empty/`null` means no restriction:
-- `level` (list of `high_school`, `undergraduate`, `graduate`), `majors` (list), `schools` (list)
+- `level` (list of `community_college`, `undergraduate` = four-year, `graduate`; `load_scholarships.py` rejects anything else), `majors` (list), `schools` (list)
 - `min_gpa` (number), `state` (two-letter code), `county`, `city`
 - `requirements` (object): each key must equal the student field of the same name, e.g. `{"first_gen": true}`
 
