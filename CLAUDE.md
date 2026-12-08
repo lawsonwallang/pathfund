@@ -41,3 +41,4 @@ I'm learning as I build this.
 - Explain what you changed and why, in plain terms.
 - Keep changes small and focused.
 - Before any big edit (new files, refactors, schema or dependency changes), show me a plan and wait for my approval.
+- Never run `git commit` or `git push`. I handle all commits myself.
