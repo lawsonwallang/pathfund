@@ -10,6 +10,7 @@ from scraper.academicworks import (
     parse_deadline,
     parse_listing,
     parse_opportunity,
+    parse_status,
     scrape_site,
 )
 
@@ -37,7 +38,9 @@ def test_listing_rows():
         "Varies",
         "Varies/Determined by enrollment in sample courses",
     ]
-    assert [r["listing_status"] for r in rows] == ["Ended", "Apply", "Ended"]
+    assert [r["listing_status"] for r in rows] == ["ended", "open", "ended"]
+    # The raw text is kept too, with a space between the two <span>s
+    assert rows[1]["listing_status_text"] == "Deadline 04/01/2027"
     assert rows[0]["summary"] == "For students who build things and share them..."
     assert rows[2]["summary"] is None  # this row has no blurb
 
@@ -89,7 +92,20 @@ def test_opportunity_page_missing_parts():
     assert opp["extra_fields"] == {}
 
 
-# --- amount and deadline parsing ---------------------------------------------
+# --- status, amount and deadline parsing -------------------------------------
+
+@pytest.mark.parametrize("text, expected", [
+    ("Ended", "ended"),                 # sjcd, uhf
+    ("Deadline 04/01/2027", "open"),    # pvamu: open scholarships show their deadline
+    ("04/01/2027", "open"),
+    ("", None),                         # one sjcd row has a blank status
+    (None, None),
+    ("Something new", None),            # unknown text: don't guess
+])
+def test_parse_status(text, expected):
+    assert parse_status(text) == expected
+
+
 
 @pytest.mark.parametrize("text, expected", [
     ("$1,500.00", 1500.0),
@@ -156,7 +172,7 @@ def test_scrape_site_merges_detail_page():
     assert first["amount"] == 1500.0
     assert first["deadline"] == "2025-03-15"
     assert first["description"].startswith("The Future Builders Scholarship")
-    assert first["listing_status"] == "Ended"
+    assert first["listing_status"] == "ended"
     assert first["detail_fetched"] is True
 
 
@@ -175,6 +191,17 @@ def test_scrape_site_limit():
     assert len(scholarships) == 2
     # 2 rows were already on page 1, so page 2 is never requested
     assert f"{BASE}/?page=2" not in fetcher.requested
+
+
+def test_scrape_site_stops_at_empty_page():
+    # Real AcademicWorks sites keep an ACTIVE "Next" link on empty pages past
+    # the end (uhf ?page=3 links to ?page=4, forever). An empty page must stop us.
+    first = fixture("academicworks_listing.html")  # its Next goes to ?page=2
+    empty = first.split("<tbody>")[0] + "<tbody></tbody></table>" + first.split("</table>")[1]
+    fetcher = FakeFetcher({f"{BASE}/opportunities": first, f"{BASE}/?page=2": empty})
+    scholarships = scrape_site(fetcher, f"{BASE}/opportunities")
+    assert len(scholarships) == 3
+    assert f"{BASE}/?page=3" not in fetcher.requested
 
 
 def test_scrape_site_stops_if_pagination_repeats():

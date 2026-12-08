@@ -57,12 +57,17 @@ def parse_listing(html, page_url):
             continue  # header row or something else
         cells = tr.find_all("td")
         summary = tr.select_one('th[scope="row"] div')
+        # The last column says "Ended" for closed scholarships, or shows
+        # <span>Deadline</span><span>04/01/2027</span> for open ones. The " "
+        # separator keeps the two spans from running together.
+        status_text = clean(cells[-1].get_text(" ")) if len(cells) >= 2 else ""
         rows.append({
             "name": clean(link.get_text()),
             "url": urljoin(page_url, link["href"]),
             "amount_text": clean(cells[0].get_text()) if cells else None,
             "summary": clean(summary.get_text()) if summary else None,
-            "listing_status": clean(cells[-1].get_text()) if len(cells) >= 2 else None,
+            "listing_status": parse_status(status_text),
+            "listing_status_text": status_text or None,
         })
 
     # On the last page the Next link is still there (pointing at a page that
@@ -76,6 +81,17 @@ def parse_listing(html, page_url):
     else:
         next_url = urljoin(page_url, next_link["href"])
     return rows, next_url
+
+
+def parse_status(text):
+    """The listing's status column as "open", "ended", or None if blank or unknown.
+    "Ended" -> "ended"; "Deadline 04/01/2027" -> "open"."""
+    lowered = (text or "").lower()
+    if "ended" in lowered:
+        return "ended"
+    if "deadline" in lowered or re.search(r"\d{1,2}/\d{1,2}/\d{4}", lowered):
+        return "open"
+    return None
 
 
 def parse_opportunity(html, url):
@@ -175,6 +191,7 @@ def scrape_site(fetcher, start_url, limit=None):
             "description": detail.get("description"),
             "summary": row["summary"],
             "listing_status": row["listing_status"],
+            "listing_status_text": row["listing_status_text"],
             "extra_fields": detail.get("extra_fields", {}),
             "detail_fetched": bool(html),
         })
