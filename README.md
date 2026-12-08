@@ -4,7 +4,7 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 1 of 6: command line semantic search over sample data.
+Milestone 2 of 6: hybrid search (eligibility filters + semantic ranking) over sample data.
 
 | Milestone | What | Status |
 |---|---|---|
