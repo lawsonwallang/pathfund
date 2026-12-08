@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Pathfund ranks scholarships by how well they fit a student's plain-English profile. It uses embeddings and does not rely on keyword overlap. Done so far: command-line semantic search (1), eligibility filtering / hybrid search (2), and storage in PostgreSQL with pgvector (3). Still to come: a FastAPI search endpoint, scraping and deduplicating real listings, and a web frontend. The README milestone table is the source of truth for status.
+Pathfund ranks scholarships by how well they fit a student's plain-English profile. It uses embeddings and does not rely on keyword overlap. Done so far: command-line semantic search (1), eligibility filtering / hybrid search (2), and storage in PostgreSQL with pgvector (3). In progress: scraping and deduplicating real listings (4). Still to come: a FastAPI search endpoint and a web frontend. The README milestone table is the source of truth for status.
 
 ## Product focus
 
@@ -21,9 +21,12 @@ python load_scholarships.py                                 # (re)load JSON into
 python search.py                                            # default student (data/students/houston_cs.json), its "about" text
 python search.py "first gen CS student who works retail"    # your text, default student's eligibility fields
 python search.py --student data/students/dallas_nursing.json --top 8 --show-excluded
+python scrape.py sjcd [--limit 5]                           # scrape one source from data/sources.json -> data/scraped/sjcd.json
+pytest                                                      # all tests (no network)
+pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
 
-The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. There are no tests, linter, or build step yet.
+The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step.
 
 ## Architecture
 
@@ -38,6 +41,15 @@ The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 M
 - The SQL is commented rule by rule in plain English; keep it that way when changing it.
 - `embed()` L2-normalizes vectors. Keep stored vectors normalized.
 - Changing `scholarship_to_text` or `MODEL_NAME` changes every embedding: rerun `load_scholarships.py`. Changing a column in `schema.sql` needs `DROP TABLE scholarships;` first, because the schema uses `CREATE TABLE IF NOT EXISTS`.
+
+### Scraper (milestone 4, in slices; slice 1 = foundation + AcademicWorks)
+
+- `scraper/fetcher.py`: `Fetcher.get(url)` returns HTML or `None`. It reads the cache in `data/raw/<host>/` first; a cached page means no request and no wait. On a cache miss it checks robots.txt (once per host per run; 401, 403 or a network error means stay out), waits at least 3s or the site's `Crawl-delay` between requests, and sends `USER_AGENT` (the `+https://github.com/...` repo link, no email). Error pages are never cached. Don't weaken any of this.
+- `scraper/academicworks.py`: one adapter for every `*.academicworks.com` site. The `parse_*` functions take HTML strings only, so they're testable offline. `scrape_site(fetcher, start_url, limit)` follows `a[rel=next]`. On the last page that link still exists but is marked `disabled` / `aria-disabled="true"`. Listing data is kept when an opportunity page is skipped. `parse_amount` returns a number only for a single non-zero dollar figure; the raw text is always kept in `amount_text`.
+- `scrape.py <id>`: looks up `data/sources.json`, picks the adapter by `platform` (`ADAPTERS` dict), and writes `data/scraped/<id>.json`.
+- Tests in `tests/` use hand-written fixtures in AcademicWorks markup with made-up `Sample:` content, plus a `FakeFetcher`. Never commit real scraped HTML or text as fixtures.
+- Scraped data is real and separate: `data/raw/` and `data/scraped/` are git-ignored and stay local. `data/README.md` explains how to regenerate them. `data/scholarships.json` stays sample data until a later slice loads real data into Postgres.
+- Planned slices: Gemini extraction (`GEMINI_API_KEY` in `.env`, via python-dotenv), validation, dedupe, then loading into Postgres.
 
 ## Data
 

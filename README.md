@@ -39,3 +39,7 @@ Each scholarship is converted into an embedding, a list of numbers that represen
 Scholarship embeddings are computed once and stored in Postgres. At search time only your profile is embedded, and a single SQL query filters by eligibility and ranks by similarity.
 
 Note: `data/scholarships.json` is placeholder sample data. Real listings come in milestone 4.
+
+## Scraping (in progress)
+
+`python scrape.py sjcd` scrapes one source from `data/sources.json`. Right now only AcademicWorks sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
