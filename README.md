@@ -1,0 +1,32 @@
+# Pathfund
+
+Semantic scholarship matching. Describe yourself in plain English and Pathfund ranks scholarships by how well they actually fit you, not just by keyword overlap.
+
+## Status
+
+Milestone 1 of 5: command line semantic search over sample data.
+
+| Milestone | What | Status |
+|---|---|---|
+| 1 | Embeddings + cosine similarity search in Python | Done |
+| 2 | Store embeddings in PostgreSQL with pgvector | Next |
+| 3 | FastAPI endpoint for search | |
+| 4 | Scrape real scholarship listings + deduplicate | |
+| 5 | Simple web frontend | |
+
+## Run it
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python search.py "first gen CS student who works retail and builds side projects"
+```
+
+The first run downloads a small embedding model (about 70 MB).
+
+## How it works
+
+Each scholarship is converted into an embedding, a list of numbers that represents its meaning. Your profile gets embedded the same way. Scholarships are ranked by cosine similarity between the two vectors, so "I work at CVS" can match a scholarship for "students with part time jobs" even with no shared keywords.
+
+Note: `data/scholarships.json` is placeholder sample data. Real listings come in milestone 4.
