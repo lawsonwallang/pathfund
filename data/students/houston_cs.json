@@ -1,0 +1,13 @@
+{
+  "about": "First gen computer science sophomore who works retail part time, volunteers on weekends, and builds side projects",
+  "level": "undergraduate",
+  "major": "computer science",
+  "gpa": 3.1,
+  "state": "TX",
+  "county": "Harris",
+  "city": "Houston",
+  "school": "University of Houston",
+  "first_gen": true,
+  "gender": "male",
+  "employed": true
+}

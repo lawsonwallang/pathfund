@@ -9,8 +9,8 @@ Milestone 1 of 6: command line semantic search over sample data.
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |
-| 2 | Eligibility filtering (hybrid search) | Next |
-| 3 | Store embeddings in PostgreSQL with pgvector | |
+| 2 | Eligibility filtering (hybrid search) | Done |
+| 3 | Store embeddings in PostgreSQL with pgvector | Next |
 | 4 | FastAPI endpoint for search | |
 | 5 | Scrape real scholarship listings + deduplicate | |
 | 6 | Simple web frontend | |
@@ -21,8 +21,12 @@ Milestone 1 of 6: command line semantic search over sample data.
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python search.py                                    # default sample student (Houston, CS)
 python search.py "first gen CS student who works retail and builds side projects"
+python search.py --student data/students/dallas_nursing.json --show-excluded
 ```
+
+Student profiles live in `data/students/`. Scholarships the student isn't eligible for are filtered out first; the rest are ranked by meaning, with a small boost for local (school, city, county, state) awards.
 
 The first run downloads a small embedding model (about 70 MB).
 
