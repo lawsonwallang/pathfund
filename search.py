@@ -44,8 +44,8 @@ def search(profile, scholarships, model, top_k=5):
 
 def main():
     profile = " ".join(sys.argv[1:]) or (
-        "Black computer science student at University of Houston, "
-        "works retail part time, member of NSBE, interested in AI"
+         "Computer science sophomore who works part time, " 
+         "volunteers on weekends, and wants to go into AI"
     )
     print(f"Profile: {profile}\n")
     model = TextEmbedding(MODEL_NAME)
