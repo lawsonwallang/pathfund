@@ -4,15 +4,16 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 1 of 5: command line semantic search over sample data.
+Milestone 1 of 6: command line semantic search over sample data.
 
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |
-| 2 | Store embeddings in PostgreSQL with pgvector | Next |
-| 3 | FastAPI endpoint for search | |
-| 4 | Scrape real scholarship listings + deduplicate | |
-| 5 | Simple web frontend | |
+| 2 | Eligibility filtering (hybrid search) | Next |
+| 3 | Store embeddings in PostgreSQL with pgvector | |
+| 4 | FastAPI endpoint for search | |
+| 5 | Scrape real scholarship listings + deduplicate | |
+| 6 | Simple web frontend | |
 
 ## Run it
 
