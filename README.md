@@ -4,17 +4,16 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 2 of 6: hybrid search (eligibility filters + semantic ranking) over sample data.
+Milestone 3 of 6: hybrid search stored in PostgreSQL + pgvector.
 
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |
 | 2 | Eligibility filtering (hybrid search) | Done |
-| 3 | Store embeddings in PostgreSQL with pgvector | Next |
-| 4 | FastAPI endpoint for search | |
-| 5 | Scrape real scholarship listings + deduplicate | |
+| 3 | Store embeddings in PostgreSQL with pgvector | Done |
+| 4 | Scrape real scholarship listings + deduplicate | Next |
+| 5 | FastAPI endpoint for search | |
 | 6 | Simple web frontend | |
-
 ## Run it
 
 ```bash
