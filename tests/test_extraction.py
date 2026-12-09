@@ -10,7 +10,7 @@ import pytest
 from google.genai import errors
 
 import extract
-from extraction import gemini
+from extraction import extractor_settings, gemini
 from extraction.base import AUDIENCES, FIELDS, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
 from extraction.cache import Cache, cache_key
 from extraction.gemini import GeminiExtractor, MissingAPIKey
@@ -307,6 +307,56 @@ def test_missing_api_key_gives_clear_error(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(MissingAPIKey, match="GEMINI_API_KEY"):
         GeminiExtractor("gemini-test")
+
+
+# --- per-model settings (--model) ------------------------------------------------
+
+CONFIG = {
+    "provider": "gemini",
+    "model": "big-model",
+    "rpm_safety": 0.8,
+    "models": {
+        "big-model": {"rpm": 5, "rpd": 20, "max_retries": 1},
+        "lite-model": {"rpm": 15, "rpd": 500, "max_retries": 3},
+    },
+}
+
+
+def test_settings_use_config_default_model():
+    settings = extractor_settings(CONFIG)
+    assert settings == {"model": "big-model", "requests_per_minute": 4.0, "max_attempts": 2}
+
+
+def test_model_flag_overrides_default():
+    settings = extractor_settings(CONFIG, "lite-model")
+    assert settings["model"] == "lite-model"
+    assert settings["requests_per_minute"] == pytest.approx(12.0)  # 80% of 15
+    assert settings["max_attempts"] == 4
+
+
+def test_unknown_model_is_refused():
+    with pytest.raises(SystemExit, match="No limits for model 'mystery-model'"):
+        extractor_settings(CONFIG, "mystery-model")
+
+
+def test_throttle_is_80_percent_of_rpm():
+    extractor, sleeps = make_gemini(['{}', '{}'], rpm=extractor_settings(CONFIG)["requests_per_minute"])
+    extractor.extract("a")
+    extractor.extract("b")
+    assert sleeps == [15.0]  # 5 RPM * 0.8 = 4 per minute = one every 15s
+
+
+def test_one_retry_on_low_quota_models():
+    extractor = GeminiExtractor("big-model", max_attempts=extractor_settings(CONFIG)["max_attempts"],
+                                client=FakeClient([errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}})] * 2),
+                                sleep=lambda s: None)
+    with pytest.raises(ExtractionFailed, match="503"):
+        extractor.extract("hello")
+    assert extractor.api_calls == 2  # the first try plus exactly one retry
+
+
+def test_output_file_is_named_after_the_model():
+    assert extract.output_path("gemini-3.5-flash-lite").name == "sample_20.gemini-3.5-flash-lite.json"
 
 
 # --- sample selection and labels -------------------------------------------------
