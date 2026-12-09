@@ -3,9 +3,10 @@
 Usage:
     python extract.py            # the 20-record sample
     python extract.py --limit 1  # only the first record of the sample (quick check)
+    python extract.py --model gemini-3.5-flash-lite   # a different model from extract_config.json
 
 Reads data/scraped/<source>.json and writes (all git-ignored, local only):
-    data/extracted/sample_20.json      the model's answers + validation flags
+    data/extracted/sample_20.<model>.json   the model's answers + validation flags
     data/labels/sample_20_labels.json  the same 20 records with every field "TODO",
                                        for you to fill in by hand (never overwritten)
 Answers are cached in data/llm_cache/, so a rerun makes no API calls.
@@ -160,6 +161,11 @@ def write_labels(path, sample):
     return True
 
 
+def output_path(model):
+    """One results file per model, so comparing models never overwrites anything."""
+    return DATA / "extracted" / f"{SAMPLE_NAME}.{model}.json"
+
+
 def load_scraped(sources):
     return {s: json.loads((DATA / "scraped" / f"{s}.json").read_text(encoding="utf-8"))["scholarships"]
             for s in sources}
@@ -168,16 +174,17 @@ def load_scraped(sources):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--limit", type=int, help="only extract the first N records of the sample")
+    parser.add_argument("--model", help="model to use instead of the default in extract_config.json")
     args = parser.parse_args()
 
+    extractor = load_extractor(args.model)  # first, so an unknown --model fails before anything else
     sample = select_sample(load_scraped(SAMPLE_PLAN))
     write_labels(DATA / "labels" / f"{SAMPLE_NAME}_labels.json", sample)
 
-    extractor = load_extractor()
     todo = sample[: args.limit] if args.limit else sample
     results, stats = run_extraction(todo, extractor, Cache())
 
-    out_path = DATA / "extracted" / f"{SAMPLE_NAME}.json"
+    out_path = output_path(extractor.model)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out = {"extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "extractor": extractor.name, "prompt_version": PROMPT_VERSION, "records": results}
