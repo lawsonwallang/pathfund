@@ -6,7 +6,7 @@ Usage:
     python extract.py --model gemini-3.5-flash-lite   # a different model from extract_config.json
 
 Reads data/scraped/<source>.json and writes (all git-ignored, local only):
-    data/extracted/sample_20.<model>.json   the model's answers + validation flags
+    data/extracted/sample_20.<model>.<prompt version>.json   the model's answers + validation flags
     data/labels/sample_20_labels.json  the same 20 records with every field "TODO",
                                        for you to fill in by hand (never overwritten)
 Answers are cached in data/llm_cache/, so a rerun makes no API calls.
@@ -161,9 +161,9 @@ def write_labels(path, sample):
     return True
 
 
-def output_path(model):
-    """One results file per model, so comparing models never overwrites anything."""
-    return DATA / "extracted" / f"{SAMPLE_NAME}.{model}.json"
+def output_path(model, prompt_version=PROMPT_VERSION):
+    """One results file per model and prompt version, so comparing either never overwrites anything."""
+    return DATA / "extracted" / f"{SAMPLE_NAME}.{model}.{prompt_version}.json"
 
 
 def load_scraped(sources):

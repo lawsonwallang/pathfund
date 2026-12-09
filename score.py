@@ -1,10 +1,11 @@
 """Score a model's extracted fields against the hand labels, field by field.
 
 Usage:
-    python score.py gemini-3.5-flash-lite
-    python score.py gemini-3.5-flash-lite gemini-3.8-flash   # both, plus a head-to-head
+    python score.py gemini-3.5-flash-lite.v2
+    python score.py gemini-3.5-flash-lite.v1 gemini-3.5-flash-lite.v2   # both, plus a head-to-head
 
-Reads data/extracted/sample_20.<model>.json and data/labels/sample_20_labels.json.
+Each argument is a run: <model>.<prompt version>, read from data/extracted/sample_20.<run>.json.
+Labels come from data/labels/sample_20_labels.json.
 Prints per-field accuracy, overall accuracy, and every disagreement with the
 source text the model saw, so you can judge who is right.
 
@@ -90,11 +91,12 @@ def load_labels(path=LABELS_PATH):
     return {r["key"]: r for r in records}
 
 
-def load_answers(model):
-    """The model's answers by record key. Records with no answer (failed) are left out."""
-    path = DATA / "extracted" / f"sample_20.{model}.json"
+def load_answers(run, extracted_dir=None):
+    """A run's answers by record key; run = "<model>.<prompt version>", e.g.
+    "gemini-3.5-flash-lite.v2". Records with no answer (failed) are left out."""
+    path = Path(extracted_dir or DATA / "extracted") / f"sample_20.{run}.json"
     if not path.exists():
-        raise SystemExit(f"No results for {model}: {path} (run: python extract.py --model {model})")
+        raise SystemExit(f"No results for {run}: {path} (runs look like gemini-3.5-flash-lite.v2)")
     records = json.loads(path.read_text(encoding="utf-8"))["records"]
     return {r["key"]: r["output"] for r in records if r.get("output") is not None}
 
@@ -202,7 +204,8 @@ def head_to_head(labels, answers_by_model):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("models", nargs="+", help="model names, as in data/extracted/sample_20.<model>.json")
+    parser.add_argument("models", nargs="+", metavar="run",
+                        help="<model>.<prompt version>, as in data/extracted/sample_20.<run>.json")
     args = parser.parse_args()
 
     labels = load_labels()
