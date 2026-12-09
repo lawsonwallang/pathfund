@@ -23,6 +23,7 @@ python search.py "first gen CS student who works retail"    # your text, default
 python search.py --student data/students/dallas_nursing.json --top 8 --show-excluded
 python scrape.py sjcd [--limit 5]                           # scrape one source from data/sources.json -> data/scraped/sjcd.json
 python extract.py [--model gemini-3.5-flash-lite] [--limit 1]  # LLM-extract the 20-record sample (needs GEMINI_API_KEY in .env)
+python score.py gemini-3.5-flash-lite gemini-3.8-flash     # accuracy vs hand labels, per field + head-to-head
 pytest                                                      # all tests (no network)
 pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
@@ -60,6 +61,7 @@ The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 M
 - `extraction/cache.py`: `data/llm_cache/<sha256>.json`, keyed by text + extractor name + prompt version + schema. Failures are never cached.
 - `extraction/validate.py`: flag, never fix. It returns the parsed answer unchanged plus a list of flags (keys, types, allowed values, two-letter state, GPA 0–5, amount > 0, and the hallucination check: `amount`/`min_gpa` must appear as a number in the text).
 - `extract.py [--model NAME] [--limit N]`: a fixed, seeded 20-record sample (`SAMPLE_PLAN`, spread across description lengths) is written to `data/extracted/sample_20.<model>.json` (one file per model), plus `data/labels/sample_20_labels.json` (all `"TODO"`, never overwritten). `data/llm_cache/`, `data/extracted/` and `data/labels/` are git-ignored.
+- `score.py <model>...`: compares `sample_20.<model>.json` to the hand labels on 13 fields. Lists compare as lowercase sets with `[]` = null, text compares case-insensitively, numbers by value, booleans exactly. Every mistake is a `guess` (label null), a `miss` (model null) or `different`. `requirements.other` is free text, so it isn't scored, only shown side by side. Unanswered records are skipped, not counted wrong. With 2+ models it adds a head-to-head on the shared records. It refuses labels that still contain `"TODO"`.
 
 ## Data
 
