@@ -8,7 +8,7 @@
 | `raw/` | Cached HTML pages, one folder per website | **no** (local only) |
 | `scraped/` | Scraper output, one JSON file per source | **no** (local only) |
 | `llm_cache/` | Raw LLM answers, one file per question (keyed by a hash of text + model + prompt version) | **no** (local only) |
-| `extracted/` | `extract.py` output: the model's eligibility fields + validation flags | **no** (local only) |
+| `extracted/` | `extract.py` output, one file per model: the model's eligibility fields + validation flags | **no** (local only) |
 | `labels/` | Hand labels for measuring extraction accuracy (`"TODO"` = not labeled yet, `null` = not stated) | **no** (local only) |
 
 Scraped content stays on your machine. Only code and the seed list go in the repo.
@@ -29,6 +29,7 @@ The first run downloads every page politely (it checks robots.txt and waits 3 se
 ```bash
 python extract.py            # the fixed 20-record sample -> extracted/sample_20.json
 python extract.py --limit 1  # just the first record, for a quick check
+python extract.py --model gemini-3.5-flash-lite   # same sample, another model
 ```
 
-It needs `GEMINI_API_KEY=...` in `.env` at the project root (a free key from Google AI Studio). The model and throttle come from `extract_config.json`. Answers are cached in `llm_cache/`, so a rerun makes no API calls; delete that folder to ask again. The first run also writes `labels/sample_20_labels.json` with every field set to `"TODO"` for hand labeling. It is never overwritten, so delete it yourself if you want a blank one.
+It needs `GEMINI_API_KEY=...` in `.env` at the project root (a free key from Google AI Studio). `extract_config.json` holds the default model plus a limits table (requests per minute and per day, and retries) with one row per model; requests are spaced to 80% of the per-minute limit. Each model writes its own `extracted/sample_20.<model>.json`. Answers are cached in `llm_cache/`, so a rerun makes no API calls; delete that folder to ask again. The first run also writes `labels/sample_20_labels.json` with every field set to `"TODO"` for hand labeling. It is never overwritten, so delete it yourself if you want a blank one.
