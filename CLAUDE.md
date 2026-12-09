@@ -22,6 +22,7 @@ python search.py                                            # default student (d
 python search.py "first gen CS student who works retail"    # your text, default student's eligibility fields
 python search.py --student data/students/dallas_nursing.json --top 8 --show-excluded
 python scrape.py sjcd [--limit 5]                           # scrape one source from data/sources.json -> data/scraped/sjcd.json
+python extract.py [--limit 1]                               # LLM-extract the 20-record sample (needs GEMINI_API_KEY in .env)
 pytest                                                      # all tests (no network)
 pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
@@ -49,7 +50,16 @@ The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 M
 - `scrape.py <id>`: looks up `data/sources.json`, picks the adapter by `platform` (`ADAPTERS` dict), and writes `data/scraped/<id>.json`.
 - Tests in `tests/` use hand-written fixtures in AcademicWorks markup with made-up `Sample:` content, plus a `FakeFetcher`. Never commit real scraped HTML or text as fixtures.
 - Scraped data is real and separate: `data/raw/` and `data/scraped/` are git-ignored and stay local. `data/README.md` explains how to regenerate them. `data/scholarships.json` stays sample data until a later slice loads real data into Postgres.
-- Planned slices: Gemini extraction (`GEMINI_API_KEY` in `.env`, via python-dotenv), validation, dedupe, then loading into Postgres.
+- Planned slices: accuracy check against hand labels, validation/filtering, dedupe, then loading into Postgres.
+
+### LLM extraction (milestone 4, slice 2)
+
+- `extraction/base.py`: `SCHEMA` (fixed JSON Schema, every field nullable: null = "not stated"), allowed `LEVELS`/`AUDIENCES` (`audience` is a list, because one award can be open to current students *and* incoming freshmen), `PROMPT`, `record_text(record)`, and the `Extractor` shape (`name` + `extract(text) -> raw JSON str`). Bump `PROMPT_VERSION` whenever `PROMPT` or `SCHEMA` changes.
+- `extraction/__init__.py`: `PROVIDERS` registry plus `load_extractor()`, which reads `extract_config.json` (provider, model, `requests_per_minute`). A new provider means one class plus one dict entry.
+- `extraction/gemini.py`: `google-genai` SDK, temperature 0, `response_json_schema=SCHEMA`. It throttles to `requests_per_minute`, retries 429/500/503 (using Google's `retryDelay` if given, else 15/30/60s, 4 attempts), and stops the run on a per-day quota. The key comes from `.env` through python-dotenv only when no client is injected; tests always inject a fake.
+- `extraction/cache.py`: `data/llm_cache/<sha256>.json`, keyed by text + extractor name + prompt version + schema. Failures are never cached.
+- `extraction/validate.py`: flag, never fix. It returns the parsed answer unchanged plus a list of flags (keys, types, allowed values, two-letter state, GPA 0–5, amount > 0, and the hallucination check: `amount`/`min_gpa` must appear as a number in the text).
+- `extract.py`: a fixed, seeded 20-record sample (`SAMPLE_PLAN`, spread across description lengths) is written to `data/extracted/sample_20.json`, plus `data/labels/sample_20_labels.json` (all `"TODO"`, never overwritten). `data/llm_cache/`, `data/extracted/` and `data/labels/` are git-ignored.
 
 ## Data
 

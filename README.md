@@ -48,3 +48,5 @@ Note: `data/scholarships.json` is placeholder sample data. Real scraped listings
 So far it has collected 878 scholarships from San Jacinto College, the University of Houston Foundation, and Prairie View A&M, using one adapter that works across every school on the AcademicWorks platform.
 
 `python scrape.py sjcd` scrapes one source from `data/sources.json`. Right now only AcademicWorks sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
+
+`python extract.py` uses an LLM (Gemini's free tier for now) to read a 20-record sample and pull out structured eligibility fields: level, majors, GPA, location, requirements, amount, essay, and who the award is for. Every answer is validated and flagged if anything looks wrong, and cached so reruns are free. The model is swappable through `extract_config.json`.

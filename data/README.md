@@ -7,6 +7,9 @@
 | `sources.json` | Seed list of real scholarship sites to scrape: `id`, `name`, `url`, `platform` (`academicworks` or `generic`), `region` | yes |
 | `raw/` | Cached HTML pages, one folder per website | **no** (local only) |
 | `scraped/` | Scraper output, one JSON file per source | **no** (local only) |
+| `llm_cache/` | Raw LLM answers, one file per question (keyed by a hash of text + model + prompt version) | **no** (local only) |
+| `extracted/` | `extract.py` output: the model's eligibility fields + validation flags | **no** (local only) |
+| `labels/` | Hand labels for measuring extraction accuracy (`"TODO"` = not labeled yet, `null` = not stated) | **no** (local only) |
 
 Scraped content stays on your machine. Only code and the seed list go in the repo.
 
@@ -20,3 +23,12 @@ python scrape.py sjcd --limit 5  # just the first 5 scholarships, for a quick tr
 `sjcd` is an `id` from `sources.json`. Only `academicworks` sources can be scraped so far.
 
 The first run downloads every page politely (it checks robots.txt and waits 3 seconds between requests), so a site with about 170 scholarships takes about 10 minutes. Every page is saved in `raw/`, so later runs take seconds and make no requests. To force a fresh download of a site, delete its folder, for example `raw/sjcd.academicworks.com/`.
+
+## Extracting eligibility fields
+
+```bash
+python extract.py            # the fixed 20-record sample -> extracted/sample_20.json
+python extract.py --limit 1  # just the first record, for a quick check
+```
+
+It needs `GEMINI_API_KEY=...` in `.env` at the project root (a free key from Google AI Studio). The model and throttle come from `extract_config.json`. Answers are cached in `llm_cache/`, so a rerun makes no API calls; delete that folder to ask again. The first run also writes `labels/sample_20_labels.json` with every field set to `"TODO"` for hand labeling. It is never overwritten, so delete it yourself if you want a blank one.
