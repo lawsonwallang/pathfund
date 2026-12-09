@@ -139,6 +139,18 @@ def test_head_to_head_uses_only_records_every_model_answered():
     assert "on the 1 records every model answered" in report
 
 
+def test_load_answers_reads_run_file_and_skips_failed(tmp_path):
+    key1, key2 = labeled(1)["key"], labeled(2)["key"]
+    (tmp_path / "sample_20.fake-model.v2.json").write_text(json.dumps({"records": [
+        {"key": key1, "output": answer()},
+        {"key": key2, "output": None},  # extraction failed
+    ]}))
+    answers = score.load_answers("fake-model.v2", tmp_path)
+    assert list(answers) == [key1]
+    with pytest.raises(SystemExit, match="No results for fake-model.v9"):
+        score.load_answers("fake-model.v9", tmp_path)
+
+
 def test_todo_labels_are_refused(tmp_path):
     record = labeled(1, state="TODO")
     path = tmp_path / "labels.json"

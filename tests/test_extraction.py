@@ -11,7 +11,7 @@ from google.genai import errors
 
 import extract
 from extraction import extractor_settings, gemini
-from extraction.base import AUDIENCES, FIELDS, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
+from extraction.base import AUDIENCES, FIELDS, PROMPT_VERSION, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
 from extraction.cache import Cache, cache_key
 from extraction.gemini import GeminiExtractor, MissingAPIKey
 from extraction.validate import validate
@@ -356,7 +356,8 @@ def test_one_retry_on_low_quota_models():
 
 
 def test_output_file_is_named_after_the_model():
-    assert extract.output_path("gemini-3.5-flash-lite").name == "sample_20.gemini-3.5-flash-lite.json"
+    assert extract.output_path("gemini-3.5-flash-lite", "v2").name == "sample_20.gemini-3.5-flash-lite.v2.json"
+    assert extract.output_path("m").name == f"sample_20.m.{PROMPT_VERSION}.json"
 
 
 # --- sample selection and labels -------------------------------------------------
