@@ -26,7 +26,7 @@ pytest                                                      # all tests (no netw
 pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
 
-The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step.
+The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step. CI (`.github/workflows/tests.yml`) runs `pytest` on every push and PR with Python 3.14. Tests must stay offline, with no Postgres and no `.env`: `tests/conftest.py` blocks network connections in every test, so use saved fixtures or `FakeFetcher`.
 
 ## Architecture
 
