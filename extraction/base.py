@@ -9,7 +9,7 @@ from typing import Protocol
 
 # Bump this whenever PROMPT or SCHEMA changes. It is part of the cache key, so a
 # new version means fresh answers instead of old answers to a different question.
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # v2: audience enrollment signals, college-only GPA, institutions-only schools
 
 LEVELS = ["community_college", "undergraduate", "graduate"]
 AUDIENCES = ["current_student", "high_school_senior", "incoming_freshman", "faculty_staff"]
@@ -71,10 +71,15 @@ Fields:
 - level: which kinds of college students may apply, from: community_college (two-year college),
   undergraduate (four-year university), graduate. null if not stated.
 - majors: required fields of study, as written in the text. null if open to all majors or not stated.
-- min_gpa: the minimum GPA required of college applicants, as a number. null if not stated.
+- min_gpa: the minimum college GPA required, as a number. College GPA only: if the text gives a high
+  school GPA, leave min_gpa null and put the high school GPA requirement in requirements.other.
+  null if not stated.
 - state: two-letter US state code if applicants must live in or attend school in that state. null if not stated.
 - county, city: required county or city of residence or attendance. null if not stated.
-- schools: specific schools the applicant must attend or have attended. null if not stated.
+- schools: institutions the applicant must attend or have attended: a university or college as a whole
+  (for example "University of Houston" or "San Jacinto College"), not a campus of one, and not a college,
+  school or department inside one (such as "College of Pharmacy" or "Moores School of Music"); those go
+  in majors if they describe a field of study. null if not stated.
 - requirements.first_gen: true only if the applicant must be a first-generation college student. Otherwise null.
 - requirements.gender: required gender, if any. Otherwise null.
 - requirements.citizenship: required citizenship or residency status (for example "U.S. citizen"). Otherwise null.
@@ -85,7 +90,11 @@ Fields:
 - essay_required: true if an essay or personal statement is required, false if the text says none is
   required, null if not stated.
 - audience: who may apply, any of: current_student (already enrolled in college), high_school_senior,
-  incoming_freshman (newly admitted first-year), faculty_staff (employees). null if not stated.
+  incoming_freshman (newly admitted first-year), faculty_staff (employees).
+  Clear enrollment signals mean current_student: a minimum credit hour requirement, a college GPA
+  requirement, a class standing (freshman, sophomore, junior, senior), or being enrolled at or a student
+  of a named school. Use incoming_freshman or high_school_senior only when the text says so.
+  A transfer student is not an incoming freshman. null if none of these is stated.
 
 Scholarship listing:
 """
