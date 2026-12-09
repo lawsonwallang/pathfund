@@ -1,0 +1,22 @@
+# Runs the test suite on every push and pull request.
+# Tests must never need the network, Postgres, or .env (see tests/conftest.py).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read          # CI only reads the code; it can't push or change anything
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"      # same as the local .venv
+          cache: pip                   # reuse downloaded packages between runs
+      - run: pip install -r requirements.txt
+      - run: pytest
