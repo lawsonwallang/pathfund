@@ -6,16 +6,17 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 3 of 6: hybrid search stored in PostgreSQL + pgvector.
+Milestone 4 of 6 in progress: 878 real scholarships scraped from 3 Texas schools (630 currently open).
 
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |
 | 2 | Eligibility filtering (hybrid search) | Done |
 | 3 | Store embeddings in PostgreSQL with pgvector | Done |
-| 4 | Scrape real scholarship listings + deduplicate | Next |
+| 4 | Scrape real scholarship listings + deduplicate | In progress |
 | 5 | FastAPI endpoint for search | |
 | 6 | Simple web frontend | |
+
 ## Run it
 
 ```bash
@@ -40,8 +41,10 @@ Each scholarship is converted into an embedding, a list of numbers that represen
 
 Scholarship embeddings are computed once and stored in Postgres. At search time only your profile is embedded, and a single SQL query filters by eligibility and ranks by similarity.
 
-Note: `data/scholarships.json` is placeholder sample data. Real listings come in milestone 4.
+Note: `data/scholarships.json` is placeholder sample data. Real scraped listings are being added in milestone 4 (see Scraping below).
 
 ## Scraping (in progress)
+
+So far it has collected 878 scholarships from San Jacinto College, the University of Houston Foundation, and Prairie View A&M, using one adapter that works across every school on the AcademicWorks platform.
 
 `python scrape.py sjcd` scrapes one source from `data/sources.json`. Right now only AcademicWorks sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
