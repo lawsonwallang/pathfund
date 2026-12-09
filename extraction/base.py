@@ -1,0 +1,126 @@
+"""What every extractor shares: the allowed values, the output schema, the prompt,
+and how a scraped record is turned into the text the model reads.
+
+Any provider (Gemini now, maybe Ollama later) gets the same prompt and the same
+schema, so their answers can be compared and validated the same way.
+"""
+
+from typing import Protocol
+
+# Bump this whenever PROMPT or SCHEMA changes. It is part of the cache key, so a
+# new version means fresh answers instead of old answers to a different question.
+PROMPT_VERSION = "v1"
+
+LEVELS = ["community_college", "undergraduate", "graduate"]
+AUDIENCES = ["current_student", "high_school_senior", "incoming_freshman", "faculty_staff"]
+
+
+def _nullable(json_type):
+    """A field that is either the given type or null ("not stated")."""
+    return {"type": [json_type, "null"]}
+
+
+def _nullable_list(items):
+    return {"type": ["array", "null"], "items": items}
+
+
+REQUIREMENT_KEYS = ["first_gen", "gender", "citizenship", "other"]
+
+# The fixed shape of one answer, written as JSON Schema. Gemini is told to follow
+# it exactly (structured output), and validate.py checks it again afterwards.
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "level": _nullable_list({"type": "string", "enum": LEVELS}),
+        "majors": _nullable_list({"type": "string"}),
+        "min_gpa": _nullable("number"),
+        "state": _nullable("string"),
+        "county": _nullable("string"),
+        "city": _nullable("string"),
+        "schools": _nullable_list({"type": "string"}),
+        "requirements": {
+            "type": "object",
+            "properties": {
+                "first_gen": _nullable("boolean"),
+                "gender": _nullable("string"),
+                "citizenship": _nullable("string"),
+                "other": _nullable_list({"type": "string"}),
+            },
+            "required": REQUIREMENT_KEYS,
+            "additionalProperties": False,
+        },
+        "amount": _nullable("number"),
+        "essay_required": _nullable("boolean"),
+        "audience": _nullable_list({"type": "string", "enum": AUDIENCES}),
+    },
+    "required": [
+        "level", "majors", "min_gpa", "state", "county", "city", "schools",
+        "requirements", "amount", "essay_required", "audience",
+    ],
+    "additionalProperties": False,
+}
+
+FIELDS = SCHEMA["required"]
+
+PROMPT = """You read the listing text of one scholarship and report its eligibility facts as JSON.
+
+The most important rule: use only what the text states. If something is not stated, return null.
+Never guess, and never infer from the scholarship's name, the school hosting the listing, or what is typical.
+
+Fields:
+- level: which kinds of college students may apply, from: community_college (two-year college),
+  undergraduate (four-year university), graduate. null if not stated.
+- majors: required fields of study, as written in the text. null if open to all majors or not stated.
+- min_gpa: the minimum GPA required of college applicants, as a number. null if not stated.
+- state: two-letter US state code if applicants must live in or attend school in that state. null if not stated.
+- county, city: required county or city of residence or attendance. null if not stated.
+- schools: specific schools the applicant must attend or have attended. null if not stated.
+- requirements.first_gen: true only if the applicant must be a first-generation college student. Otherwise null.
+- requirements.gender: required gender, if any. Otherwise null.
+- requirements.citizenship: required citizenship or residency status (for example "U.S. citizen"). Otherwise null.
+- requirements.other: other stated eligibility conditions not covered above, as short phrases
+  (for example "enrolled in 12 or more hours", "parent is an alumnus"). null if none.
+- amount: the award in US dollars, only if the text clearly states one single amount. null for "varies",
+  ranges, or several different amounts.
+- essay_required: true if an essay or personal statement is required, false if the text says none is
+  required, null if not stated.
+- audience: who may apply, any of: current_student (already enrolled in college), high_school_senior,
+  incoming_freshman (newly admitted first-year), faculty_staff (employees). null if not stated.
+
+Scholarship listing:
+"""
+
+
+def record_text(record):
+    """The text the model reads for one scraped record: name, award, description,
+    and any extra fields (supplemental questions often mention essays)."""
+    parts = [f"Name: {record.get('name') or ''}"]
+    if record.get("amount_text"):
+        parts.append(f"Award: {record['amount_text']}")
+    # The listing blurb is a cut-off copy of the description; use it only as a fallback.
+    description = record.get("description") or record.get("summary") or ""
+    parts.append(f"Description:\n{description}")
+    for label, value in (record.get("extra_fields") or {}).items():
+        parts.append(f"{label}:\n{value}")
+    return "\n\n".join(parts)
+
+
+class Extractor(Protocol):
+    """Anything with a `name` and an `extract` method can be an extractor.
+
+    `name` identifies provider + model (e.g. "gemini:gemini-3.8-flash"); it goes
+    into the cache key and the output file. `extract` takes record text and
+    returns the model's raw JSON text, unparsed; validate.py does the checking.
+    """
+
+    name: str
+
+    def extract(self, text: str) -> str: ...
+
+
+class ExtractionFailed(Exception):
+    """This record could not be extracted (after retries). The run continues."""
+
+
+class DailyQuotaExceeded(Exception):
+    """The provider's daily limit is used up. The run stops; cached work is kept."""

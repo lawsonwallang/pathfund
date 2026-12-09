@@ -1,0 +1,5 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.8-flash",
+  "requests_per_minute": 5
+}

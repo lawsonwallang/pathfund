@@ -3,3 +3,6 @@ __pycache__/
 .env
 data/raw/
 data/scraped/
+data/llm_cache/
+data/extracted/
+data/labels/

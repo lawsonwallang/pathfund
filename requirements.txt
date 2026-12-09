@@ -4,3 +4,5 @@ psycopg[binary]
 requests
 beautifulsoup4
 pytest
+google-genai
+python-dotenv
