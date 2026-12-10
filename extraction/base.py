@@ -9,7 +9,9 @@ from typing import Protocol
 
 # Bump this whenever PROMPT or SCHEMA changes. It is part of the cache key, so a
 # new version means fresh answers instead of old answers to a different question.
-PROMPT_VERSION = "v2"  # v2: audience enrollment signals, college-only GPA, institutions-only schools
+# v2: audience enrollment signals, college-only GPA, institutions-only schools.
+# v3: GPA is high school only when the text says so; never infer level from the type of school.
+PROMPT_VERSION = "v3"
 
 LEVELS = ["community_college", "undergraduate", "graduate"]
 AUDIENCES = ["current_student", "high_school_senior", "incoming_freshman", "faculty_staff"]
@@ -69,11 +71,13 @@ Never guess, and never infer from the scholarship's name, the school hosting the
 
 Fields:
 - level: which kinds of college students may apply, from: community_college (two-year college),
-  undergraduate (four-year university), graduate. null if not stated.
+  undergraduate (four-year university), graduate. Use only levels the text states (for example
+  "undergraduate", "graduate students", "juniors and seniors"). Never infer level from the type of
+  school: a college or university being named is not a level. null if not stated.
 - majors: required fields of study, as written in the text. null if open to all majors or not stated.
-- min_gpa: the minimum college GPA required, as a number. College GPA only: if the text gives a high
-  school GPA, leave min_gpa null and put the high school GPA requirement in requirements.other.
-  null if not stated.
+- min_gpa: the minimum GPA required, as a number. Treat a GPA as college GPA unless the text explicitly
+  says "high school". Only for an explicit high school GPA, leave min_gpa null and put that requirement
+  in requirements.other. null if no GPA is stated.
 - state: two-letter US state code if applicants must live in or attend school in that state. null if not stated.
 - county, city: required county or city of residence or attendance. null if not stated.
 - schools: institutions the applicant must attend or have attended: a university or college as a whole
