@@ -4,8 +4,9 @@ Usage:
     python score.py gemini-3.5-flash-lite.v2
     python score.py gemini-3.5-flash-lite.v1 gemini-3.5-flash-lite.v2   # both, plus a head-to-head
 
-Each argument is a run: <model>.<prompt version>, read from data/extracted/sample_20.<run>.json.
-Labels come from data/labels/sample_20_labels.json.
+Each argument is a run: <model>.<prompt version>, read from data/extracted/<sample>.<run>.json.
+Labels come from data/labels/<sample>_labels.json. --sample picks the sample (default sample_20):
+    python score.py --sample holdout_15 gemini-3.5-flash-lite.v3
 Prints per-field accuracy, overall accuracy, and every disagreement with the
 source text the model saw, so you can judge who is right.
 
@@ -26,7 +27,8 @@ from pathlib import Path
 from extraction.base import record_text
 
 DATA = Path(__file__).resolve().parent / "data"
-LABELS_PATH = DATA / "labels" / "sample_20_labels.json"
+DEFAULT_SAMPLE = "sample_20"
+LABELS_PATH = DATA / "labels" / f"{DEFAULT_SAMPLE}_labels.json"
 
 SCORED_FIELDS = [
     "level", "majors", "schools", "audience",
@@ -91,10 +93,10 @@ def load_labels(path=LABELS_PATH):
     return {r["key"]: r for r in records}
 
 
-def load_answers(run, extracted_dir=None):
+def load_answers(run, extracted_dir=None, sample=DEFAULT_SAMPLE):
     """A run's answers by record key; run = "<model>.<prompt version>", e.g.
     "gemini-3.5-flash-lite.v2". Records with no answer (failed) are left out."""
-    path = Path(extracted_dir or DATA / "extracted") / f"sample_20.{run}.json"
+    path = Path(extracted_dir or DATA / "extracted") / f"{sample}.{run}.json"
     if not path.exists():
         raise SystemExit(f"No results for {run}: {path} (runs look like gemini-3.5-flash-lite.v2)")
     records = json.loads(path.read_text(encoding="utf-8"))["records"]
@@ -205,11 +207,12 @@ def head_to_head(labels, answers_by_model):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("models", nargs="+", metavar="run",
-                        help="<model>.<prompt version>, as in data/extracted/sample_20.<run>.json")
+                        help="<model>.<prompt version>, as in data/extracted/<sample>.<run>.json")
+    parser.add_argument("--sample", default=DEFAULT_SAMPLE, help="which sample (default sample_20)")
     args = parser.parse_args()
 
-    labels = load_labels()
-    answers_by_model = {m: load_answers(m) for m in args.models}
+    labels = load_labels(DATA / "labels" / f"{args.sample}_labels.json")
+    answers_by_model = {m: load_answers(m, sample=args.sample) for m in args.models}
     for model, answers in answers_by_model.items():
         print(format_report(model, score_model(labels, answers)))
         print()

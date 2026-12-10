@@ -4,10 +4,11 @@ Usage:
     python extract.py            # the 20-record sample
     python extract.py --limit 1  # only the first record of the sample (quick check)
     python extract.py --model gemini-3.5-flash-lite   # a different model from extract_config.json
+    python extract.py --sample holdout_15             # the 15-record holdout (only once labeled)
 
 Reads data/scraped/<source>.json and writes (all git-ignored, local only):
-    data/extracted/sample_20.<model>.<prompt version>.json   the model's answers + validation flags
-    data/labels/sample_20_labels.json  the same 20 records with every field "TODO",
+    data/extracted/<sample>.<model>.<prompt version>.json   the model's answers + validation flags
+    data/labels/<sample>_labels.json   the same records with every field "TODO",
                                        for you to fill in by hand (never overwritten)
 Answers are cached in data/llm_cache/, so a rerun makes no API calls.
 """
@@ -23,17 +24,39 @@ from extraction import load_extractor
 from extraction.base import FIELDS, PROMPT_VERSION, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
 from extraction.cache import Cache, cache_key
 from extraction.validate import validate
+from score import find_todo
 
 DATA = Path(__file__).resolve().parent / "data"
-SAMPLE_NAME = "sample_20"
-SEED = 20261209  # fixed, so the sample is the same 20 records every run
 
-# How many records to draw from each source and section (20 in total).
-SAMPLE_PLAN = {
-    "sjcd": {"main": 6, "flexible": 2},
-    "uhf": {"main": 4, "flexible": 1},
-    "pvamu": {"main": 4, "external": 3},
+# Named samples. Each has a plan (records per source and section), a fixed seed
+# (so it is the same records every run), and optionally samples it must not
+# overlap. A holdout is for honest measurement: the prompt was never tuned on
+# it, and extract.py refuses to run the model on it until its labels are done.
+SAMPLES = {
+    "sample_20": {
+        "plan": {
+            "sjcd": {"main": 6, "flexible": 2},
+            "uhf": {"main": 4, "flexible": 1},
+            "pvamu": {"main": 4, "external": 3},
+        },
+        "seed": 20261209,
+        "exclude": [],
+        "holdout": False,
+    },
+    "holdout_15": {
+        "plan": {
+            "sjcd": {"main": 4, "flexible": 1},
+            "uhf": {"main": 4, "flexible": 1},
+            "pvamu": {"main": 3, "external": 2},
+        },
+        "seed": 20261210,
+        "exclude": ["sample_20"],
+        "holdout": True,
+    },
 }
+DEFAULT_SAMPLE = "sample_20"
+SAMPLE_PLAN = SAMPLES["sample_20"]["plan"]
+SEED = SAMPLES["sample_20"]["seed"]
 
 TODO = "TODO"  # "not labeled yet"; null in a label means "the text doesn't say"
 
@@ -59,13 +82,16 @@ def pick_spread(records, n, rng):
     return picks
 
 
-def select_sample(records_by_source, plan=SAMPLE_PLAN, seed=SEED):
-    """The sample as a list of (source, record) pairs, in plan order."""
+def select_sample(records_by_source, plan=SAMPLE_PLAN, seed=SEED, exclude=()):
+    """The sample as a list of (source, record) pairs, in plan order. Records
+    whose key is in `exclude` are never picked."""
+    exclude = set(exclude)
     rng = random.Random(seed)
     sample = []
     for source, sections in plan.items():
         for section, n in sections.items():
-            group = [r for r in records_by_source[source] if r.get("section") == section]
+            group = [r for r in records_by_source[source]
+                     if r.get("section") == section and record_key(source, r) not in exclude]
             picked = pick_spread(group, n, rng)
             if len(picked) < n:
                 print(f"note: {source}/{section} has only {len(picked)} usable records (wanted {n})")
@@ -161,9 +187,39 @@ def write_labels(path, sample):
     return True
 
 
-def output_path(model, prompt_version=PROMPT_VERSION):
-    """One results file per model and prompt version, so comparing either never overwrites anything."""
-    return DATA / "extracted" / f"{SAMPLE_NAME}.{model}.{prompt_version}.json"
+def output_path(model, prompt_version=PROMPT_VERSION, sample_name=DEFAULT_SAMPLE):
+    """One results file per sample, model and prompt version, so nothing overwrites anything."""
+    return DATA / "extracted" / f"{sample_name}.{model}.{prompt_version}.json"
+
+
+def labels_path(sample_name):
+    return DATA / "labels" / f"{sample_name}_labels.json"
+
+
+def build_sample(name, records_by_source):
+    """Select a named sample, leaving out every record of the samples it excludes."""
+    spec = SAMPLES[name]
+    excluded = {record_key(source, r)
+                for other in spec["exclude"]
+                for source, r in build_sample(other, records_by_source)}
+    return select_sample(records_by_source, spec["plan"], spec["seed"], excluded)
+
+
+def unlabeled_count(path):
+    """How many records in a labels file still contain "TODO"."""
+    records = json.loads(Path(path).read_text(encoding="utf-8"))["records"]
+    return sum(1 for r in records if find_todo(r["labels"]))
+
+
+def holdout_blocked(name, path):
+    """For a holdout sample, the reason the model may not run yet, or None."""
+    if not SAMPLES[name]["holdout"]:
+        return None
+    left = unlabeled_count(path)
+    if left:
+        return (f"{name} is a holdout: the model won't run on it until every label is filled in. "
+                f"{left} record(s) in {path} still contain \"TODO\".")
+    return None
 
 
 def load_scraped(sources):
@@ -175,16 +231,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--limit", type=int, help="only extract the first N records of the sample")
     parser.add_argument("--model", help="model to use instead of the default in extract_config.json")
+    parser.add_argument("--sample", default=DEFAULT_SAMPLE, choices=SAMPLES, help="which named sample")
     args = parser.parse_args()
 
-    extractor = load_extractor(args.model)  # first, so an unknown --model fails before anything else
-    sample = select_sample(load_scraped(SAMPLE_PLAN))
-    write_labels(DATA / "labels" / f"{SAMPLE_NAME}_labels.json", sample)
+    sources = {s for spec in SAMPLES.values() for s in spec["plan"]}
+    sample = build_sample(args.sample, load_scraped(sorted(sources)))
+    write_labels(labels_path(args.sample), sample)
 
+    # The holdout check comes before the extractor exists, so a blocked run
+    # never reads the API key or calls the API.
+    blocked = holdout_blocked(args.sample, labels_path(args.sample))
+    if blocked:
+        raise SystemExit(blocked)
+
+    extractor = load_extractor(args.model)
     todo = sample[: args.limit] if args.limit else sample
     results, stats = run_extraction(todo, extractor, Cache())
 
-    out_path = output_path(extractor.model)
+    out_path = output_path(extractor.model, sample_name=args.sample)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out = {"extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "extractor": extractor.name, "prompt_version": PROMPT_VERSION, "records": results}
