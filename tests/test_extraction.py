@@ -391,6 +391,70 @@ def test_sample_spreads_across_description_lengths():
     assert lengths[0] <= 20 < lengths[1] <= 40 < lengths[2]
 
 
+def holdout_sources():
+    """Enough records per section for sample_20 and holdout_15 to both fill up."""
+    sources = scraped_sources()
+    sources["sjcd"] += [record(700 + i, "main", "m" * i) for i in range(1, 10)]
+    sources["sjcd"] += [record(800 + i, "flexible", "f" * i) for i in range(1, 4)]
+    sources["uhf"] += [record(900 + i, "main", "h" * i) for i in range(1, 10)]
+    sources["uhf"] += [record(950, "flexible", "only one left")]
+    sources["pvamu"] += [record(1000 + i, "external", "e" * i) for i in range(1, 5)]
+    return sources
+
+
+def test_holdout_has_planned_mix_and_no_overlap_with_sample():
+    sources = holdout_sources()
+    sample = {r["url"] for _, r in extract.build_sample("sample_20", sources)}
+    holdout = extract.build_sample("holdout_15", sources)
+    assert len(holdout) == 15
+    assert not sample & {r["url"] for _, r in holdout}
+    mix = [(source, r["section"]) for source, r in holdout]
+    assert mix.count(("sjcd", "main")) == 4 and mix.count(("uhf", "flexible")) == 1
+    assert mix.count(("pvamu", "external")) == 2
+    again = extract.build_sample("holdout_15", sources)
+    assert [r["url"] for _, r in again] == [r["url"] for _, r in holdout]
+
+
+def test_named_sample_20_matches_original_selection():
+    # The exclude argument must not change which 20 records sample_20 picks.
+    sources = holdout_sources()
+    original = extract.select_sample(sources)
+    assert [r["url"] for _, r in extract.build_sample("sample_20", sources)] == [r["url"] for _, r in original]
+
+
+def test_holdout_refuses_while_labels_have_todo(tmp_path):
+    sources = holdout_sources()
+    path = tmp_path / "holdout_labels.json"
+    extract.write_labels(path, extract.build_sample("holdout_15", sources))
+    assert "15 record(s)" in extract.holdout_blocked("holdout_15", path)
+
+    content = json.loads(path.read_text())
+    for r in content["records"]:  # pretend every label was filled in
+        r["labels"] = json.loads(json.dumps(good_answer()))
+    path.write_text(json.dumps(content))
+    assert extract.holdout_blocked("holdout_15", path) is None
+
+
+def test_non_holdout_sample_is_never_blocked(tmp_path):
+    path = tmp_path / "labels.json"
+    extract.write_labels(path, [("sjcd", record(1))])
+    assert extract.holdout_blocked("sample_20", path) is None
+
+
+def test_main_blocks_holdout_before_building_extractor(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+    monkeypatch.setattr(extract, "load_scraped", lambda sources: holdout_sources())
+
+    def no_extractor(*args, **kwargs):
+        raise AssertionError("extractor must not be created for an unlabeled holdout")
+
+    monkeypatch.setattr(extract, "load_extractor", no_extractor)
+    monkeypatch.setattr("sys.argv", ["extract.py", "--sample", "holdout_15"])
+    with pytest.raises(SystemExit, match="holdout"):
+        extract.main()
+    assert (tmp_path / "labels" / "holdout_15_labels.json").exists()
+
+
 def test_labels_file_is_all_todo_and_never_overwritten(tmp_path):
     sample = extract.select_sample(scraped_sources())
     path = tmp_path / "labels.json"

@@ -147,6 +147,8 @@ def test_load_answers_reads_run_file_and_skips_failed(tmp_path):
     ]}))
     answers = score.load_answers("fake-model.v2", tmp_path)
     assert list(answers) == [key1]
+    (tmp_path / "holdout_15.fake-model.v2.json").write_text(json.dumps({"records": [{"key": key2, "output": answer()}]}))
+    assert list(score.load_answers("fake-model.v2", tmp_path, sample="holdout_15")) == [key2]
     with pytest.raises(SystemExit, match="No results for fake-model.v9"):
         score.load_answers("fake-model.v9", tmp_path)
 
