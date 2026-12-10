@@ -6,7 +6,7 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 4 of 6 in progress: 705 real scholarships scraped from 2 Texas universities (630 currently open).
+Milestone 4 of 6 in progress: 3,544 real scholarships scraped from 7 Texas university sources (2,850 currently open).
 
 Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout (95.8% on the tuning set), gemini-3.5-flash-lite, prompt v3.
 
@@ -47,7 +47,7 @@ Note: `data/scholarships.json` is placeholder sample data. Real scraped listings
 
 ## Scraping (in progress)
 
-So far it has collected 705 scholarships from the University of Houston Foundation and Prairie View A&M, using one adapter that works across every school on the AcademicWorks platform.
+So far it has collected 3,544 scholarships from the University of Houston Foundation, Prairie View A&M, Texas State, UTSA, Sam Houston State, Texas Woman's University and the Texas Exes (UT Austin), using one adapter that works across every school on the AcademicWorks platform.
 
 `python scrape.py uhf` scrapes one source from `data/sources.json`. Right now only AcademicWorks sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
 

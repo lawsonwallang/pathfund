@@ -1,6 +1,11 @@
 [
   {"id": "uhf", "name": "University of Houston Foundation (AcademicWorks)", "url": "https://uhf.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
   {"id": "pvamu", "name": "Prairie View A&M University (AcademicWorks)", "url": "https://pvamu.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
+  {"id": "txstate", "name": "Texas State University (AcademicWorks)", "url": "https://txstate.academicworks.com/opportunities", "platform": "academicworks", "region": "san-marcos"},
+  {"id": "utsa", "name": "University of Texas at San Antonio (AcademicWorks)", "url": "https://utsa.academicworks.com/opportunities", "platform": "academicworks", "region": "san-antonio"},
+  {"id": "shsu", "name": "Sam Houston State University (AcademicWorks)", "url": "https://shsu.academicworks.com/opportunities", "platform": "academicworks", "region": "huntsville"},
+  {"id": "twu", "name": "Texas Woman's University (AcademicWorks)", "url": "https://twu.academicworks.com/opportunities", "platform": "academicworks", "region": "denton"},
+  {"id": "texasexes", "name": "Texas Exes, UT Austin alumni association (AcademicWorks)", "url": "https://texasexes.academicworks.com/opportunities", "platform": "academicworks", "region": "austin"},
 
   {"id": "uhd", "name": "University of Houston-Downtown scholarships", "url": "https://uhd.scholarships.ngwebsolutions.com/", "platform": "generic", "region": "houston"},
   {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
