@@ -8,6 +8,8 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 Milestone 4 of 6 in progress: 878 real scholarships scraped from 3 Texas schools (630 currently open).
 
+Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout (95.8% on the tuning set), gemini-3.5-flash-lite, prompt v3.
+
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |

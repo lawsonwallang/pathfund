@@ -6,3 +6,4 @@ data/scraped/
 data/llm_cache/
 data/extracted/
 data/labels/
+data/eval/*.full.txt
