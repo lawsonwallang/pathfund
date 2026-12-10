@@ -6,7 +6,7 @@ Usage:
     python extract.py --model gemini-3.5-flash-lite   # a different model from extract_config.json
     python extract.py --sample holdout_15             # the 15-record holdout (only once labeled)
 
-Reads data/scraped/<source>.json and writes (all git-ignored, local only):
+Reads the frozen sample data/eval/samples/<sample>.json and writes (all git-ignored, local only):
     data/extracted/<sample>.<model>.<prompt version>.json   the model's answers + validation flags
     data/labels/<sample>_labels.json   the same records with every field "TODO",
                                        for you to fill in by hand (never overwritten)
@@ -15,7 +15,6 @@ Answers are cached in data/llm_cache/, so a rerun makes no API calls.
 
 import argparse
 import json
-import random
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,75 +27,22 @@ from score import find_todo
 
 DATA = Path(__file__).resolve().parent / "data"
 
-# Named samples. Each has a plan (records per source and section), a fixed seed
-# (so it is the same records every run), and optionally samples it must not
-# overlap. A holdout is for honest measurement: the prompt was never tuned on
-# it, and extract.py refuses to run the model on it until its labels are done.
+# Named samples. Each is frozen in data/eval/samples/<name>.json: the exact
+# input records, so results and labels stay comparable even if a source is
+# removed or re-scraped. A holdout is for honest measurement: the prompt was
+# never tuned on it, and extract.py refuses to run the model on it until its
+# labels are done.
 SAMPLES = {
-    "sample_20": {
-        "plan": {
-            "sjcd": {"main": 6, "flexible": 2},
-            "uhf": {"main": 4, "flexible": 1},
-            "pvamu": {"main": 4, "external": 3},
-        },
-        "seed": 20261209,
-        "exclude": [],
-        "holdout": False,
-    },
-    "holdout_15": {
-        "plan": {
-            "sjcd": {"main": 4, "flexible": 1},
-            "uhf": {"main": 4, "flexible": 1},
-            "pvamu": {"main": 3, "external": 2},
-        },
-        "seed": 20261210,
-        "exclude": ["sample_20"],
-        "holdout": True,
-    },
+    "sample_20": {"holdout": False},
+    "holdout_15": {"holdout": True},
 }
 DEFAULT_SAMPLE = "sample_20"
-SAMPLE_PLAN = SAMPLES["sample_20"]["plan"]
-SEED = SAMPLES["sample_20"]["seed"]
 
 TODO = "TODO"  # "not labeled yet"; null in a label means "the text doesn't say"
 
 
 def record_key(source, record):
     return f"{source}:{record['url']}"
-
-
-def pick_spread(records, n, rng):
-    """Pick n records spread across description lengths: sort by length, cut
-    into n bands, pick one at random from each band. So the sample isn't all
-    one-liners or all essays."""
-    usable = sorted(
-        (r for r in records if (r.get("description") or "").strip()),
-        key=lambda r: (len(r["description"]), r["url"]),
-    )
-    if len(usable) <= n:
-        return usable
-    picks = []
-    for i in range(n):
-        band = usable[i * len(usable) // n:(i + 1) * len(usable) // n]
-        picks.append(rng.choice(band))
-    return picks
-
-
-def select_sample(records_by_source, plan=SAMPLE_PLAN, seed=SEED, exclude=()):
-    """The sample as a list of (source, record) pairs, in plan order. Records
-    whose key is in `exclude` are never picked."""
-    exclude = set(exclude)
-    rng = random.Random(seed)
-    sample = []
-    for source, sections in plan.items():
-        for section, n in sections.items():
-            group = [r for r in records_by_source[source]
-                     if r.get("section") == section and record_key(source, r) not in exclude]
-            picked = pick_spread(group, n, rng)
-            if len(picked) < n:
-                print(f"note: {source}/{section} has only {len(picked)} usable records (wanted {n})")
-            sample.extend((source, r) for r in picked)
-    return sample
 
 
 def run_extraction(sample, extractor, cache):
@@ -196,15 +142,6 @@ def labels_path(sample_name):
     return DATA / "labels" / f"{sample_name}_labels.json"
 
 
-def build_sample(name, records_by_source):
-    """Select a named sample, leaving out every record of the samples it excludes."""
-    spec = SAMPLES[name]
-    excluded = {record_key(source, r)
-                for other in spec["exclude"]
-                for source, r in build_sample(other, records_by_source)}
-    return select_sample(records_by_source, spec["plan"], spec["seed"], excluded)
-
-
 def unlabeled_count(path):
     """How many records in a labels file still contain "TODO"."""
     records = json.loads(Path(path).read_text(encoding="utf-8"))["records"]
@@ -222,9 +159,18 @@ def holdout_blocked(name, path):
     return None
 
 
-def load_scraped(sources):
-    return {s: json.loads((DATA / "scraped" / f"{s}.json").read_text(encoding="utf-8"))["scholarships"]
-            for s in sources}
+def sample_path(sample_name):
+    return DATA / "eval" / "samples" / f"{sample_name}.json"
+
+
+def load_sample(sample_name, path=None):
+    """The frozen sample as a list of (source, record) pairs, in saved order."""
+    path = Path(path) if path else sample_path(sample_name)
+    if not path.exists():
+        raise SystemExit(f"No frozen sample at {path}. Samples are not re-drawn from data/scraped/; "
+                         f"restore that file to run {sample_name}.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [(entry["source"], entry["record"]) for entry in data["records"]]
 
 
 def main():
@@ -234,8 +180,7 @@ def main():
     parser.add_argument("--sample", default=DEFAULT_SAMPLE, choices=SAMPLES, help="which named sample")
     args = parser.parse_args()
 
-    sources = {s for spec in SAMPLES.values() for s in spec["plan"]}
-    sample = build_sample(args.sample, load_scraped(sorted(sources)))
+    sample = load_sample(args.sample)
     write_labels(labels_path(args.sample), sample)
 
     # The holdout check comes before the extractor exists, so a blocked run

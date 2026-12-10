@@ -1,7 +1,7 @@
 """Scrape one scholarship source from data/sources.json.
 
-    python scrape.py sjcd            # whole site
-    python scrape.py sjcd --limit 5  # just the first 5 scholarships
+    python scrape.py uhf            # whole site
+    python scrape.py uhf --limit 5  # just the first 5 scholarships
 
 Results go to data/scraped/<id>.json (local only, git-ignored). Raw pages are
 cached in data/raw/, so running it again is fast and makes no requests.
@@ -24,7 +24,7 @@ ADAPTERS = {"academicworks": academicworks.scrape_site}  # more platforms in lat
 
 def main():
     parser = argparse.ArgumentParser(description="Scrape one scholarship source.")
-    parser.add_argument("source_id", help="an id from data/sources.json, e.g. sjcd")
+    parser.add_argument("source_id", help="an id from data/sources.json, e.g. uhf")
     parser.add_argument("--limit", type=int, help="only the first N scholarships")
     args = parser.parse_args()
 

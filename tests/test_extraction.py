@@ -1,4 +1,4 @@
-"""Tests for LLM extraction: validation, caching, retries, sample selection and
+"""Tests for LLM extraction: validation, caching, retries, frozen samples and
 the labels file. All offline: a FakeExtractor stands in for the model, and a
 fake Gemini client stands in for Google's API. Records are made-up Sample: data.
 """
@@ -360,72 +360,41 @@ def test_output_file_is_named_after_the_model():
     assert extract.output_path("m").name == f"sample_20.m.{PROMPT_VERSION}.json"
 
 
-# --- sample selection and labels -------------------------------------------------
+# --- frozen samples and labels -------------------------------------------------
 
-def scraped_sources():
-    return {
-        "sjcd": [record(i, "main", "x" * i) for i in range(1, 30)]
-                + [record(100 + i, "flexible", "y" * i) for i in range(1, 4)],
-        "uhf": [record(200 + i, "main", "z" * i) for i in range(1, 10)] + [record(300, "flexible", "w")],
-        "pvamu": [record(400 + i, "main", "v" * i) for i in range(1, 10)]
-                 + [record(500 + i, "external", "u" * i) for i in range(1, 6)]
-                 + [record(600, "external", "")],  # no description: never picked
-    }
+def frozen_sample(n=15, source="uhf"):
+    """A made-up frozen sample: (source, record) pairs as load_sample returns them."""
+    return [(source, record(i)) for i in range(1, n + 1)]
 
 
-def test_sample_is_deterministic_with_the_planned_mix():
-    first = extract.select_sample(scraped_sources())
-    second = extract.select_sample(scraped_sources())
-    assert [r["url"] for _, r in first] == [r["url"] for _, r in second]
-    mix = [(source, r["section"]) for source, r in first]
-    assert len(first) == 20
-    assert mix.count(("sjcd", "main")) == 6 and mix.count(("sjcd", "flexible")) == 2
-    assert mix.count(("uhf", "flexible")) == 1 and mix.count(("pvamu", "external")) == 3
-    assert len({r["url"] for _, r in first}) == 20  # no record picked twice
-    assert all(r["description"] for _, r in first)
+def write_frozen(path, sample, name="holdout_15"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    records = [{"source": source, "record": r} for source, r in sample]
+    path.write_text(json.dumps({"sample": name, "frozen_at": "2026-12-10T00:00:00+00:00", "records": records}))
 
 
-def test_sample_spreads_across_description_lengths():
-    picks = extract.pick_spread([record(i, description="x" * i) for i in range(1, 61)], 3, extract.random.Random(1))
-    lengths = sorted(len(r["description"]) for r in picks)
-    assert lengths[0] <= 20 < lengths[1] <= 40 < lengths[2]
+def test_load_sample_keeps_records_and_order(tmp_path):
+    sample = [("pvamu", record(3)), ("uhf", record(1)), ("sjcd", record(2))]
+    path = tmp_path / "sample.json"
+    write_frozen(path, sample)
+    assert extract.load_sample("sample_20", path) == sample
 
 
-def holdout_sources():
-    """Enough records per section for sample_20 and holdout_15 to both fill up."""
-    sources = scraped_sources()
-    sources["sjcd"] += [record(700 + i, "main", "m" * i) for i in range(1, 10)]
-    sources["sjcd"] += [record(800 + i, "flexible", "f" * i) for i in range(1, 4)]
-    sources["uhf"] += [record(900 + i, "main", "h" * i) for i in range(1, 10)]
-    sources["uhf"] += [record(950, "flexible", "only one left")]
-    sources["pvamu"] += [record(1000 + i, "external", "e" * i) for i in range(1, 5)]
-    return sources
+def test_load_sample_reads_the_named_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+    write_frozen(tmp_path / "eval" / "samples" / "holdout_15.json", frozen_sample(2))
+    assert [r["url"] for _, r in extract.load_sample("holdout_15")] == [r["url"] for _, r in frozen_sample(2)]
 
 
-def test_holdout_has_planned_mix_and_no_overlap_with_sample():
-    sources = holdout_sources()
-    sample = {r["url"] for _, r in extract.build_sample("sample_20", sources)}
-    holdout = extract.build_sample("holdout_15", sources)
-    assert len(holdout) == 15
-    assert not sample & {r["url"] for _, r in holdout}
-    mix = [(source, r["section"]) for source, r in holdout]
-    assert mix.count(("sjcd", "main")) == 4 and mix.count(("uhf", "flexible")) == 1
-    assert mix.count(("pvamu", "external")) == 2
-    again = extract.build_sample("holdout_15", sources)
-    assert [r["url"] for _, r in again] == [r["url"] for _, r in holdout]
-
-
-def test_named_sample_20_matches_original_selection():
-    # The exclude argument must not change which 20 records sample_20 picks.
-    sources = holdout_sources()
-    original = extract.select_sample(sources)
-    assert [r["url"] for _, r in extract.build_sample("sample_20", sources)] == [r["url"] for _, r in original]
+def test_missing_frozen_sample_is_a_clear_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+    with pytest.raises(SystemExit, match="No frozen sample"):
+        extract.load_sample("sample_20")
 
 
 def test_holdout_refuses_while_labels_have_todo(tmp_path):
-    sources = holdout_sources()
     path = tmp_path / "holdout_labels.json"
-    extract.write_labels(path, extract.build_sample("holdout_15", sources))
+    extract.write_labels(path, frozen_sample(15))
     assert "15 record(s)" in extract.holdout_blocked("holdout_15", path)
 
     content = json.loads(path.read_text())
@@ -443,7 +412,7 @@ def test_non_holdout_sample_is_never_blocked(tmp_path):
 
 def test_main_blocks_holdout_before_building_extractor(tmp_path, monkeypatch):
     monkeypatch.setattr(extract, "DATA", tmp_path)
-    monkeypatch.setattr(extract, "load_scraped", lambda sources: holdout_sources())
+    write_frozen(tmp_path / "eval" / "samples" / "holdout_15.json", frozen_sample(15))
 
     def no_extractor(*args, **kwargs):
         raise AssertionError("extractor must not be created for an unlabeled holdout")
@@ -456,7 +425,7 @@ def test_main_blocks_holdout_before_building_extractor(tmp_path, monkeypatch):
 
 
 def test_labels_file_is_all_todo_and_never_overwritten(tmp_path):
-    sample = extract.select_sample(scraped_sources())
+    sample = frozen_sample(20)
     path = tmp_path / "labels.json"
     assert extract.write_labels(path, sample) is True
     content = json.loads(path.read_text())

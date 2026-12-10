@@ -1,14 +1,10 @@
 [
   {"id": "uhf", "name": "University of Houston Foundation (AcademicWorks)", "url": "https://uhf.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
-  {"id": "hccsfoundation", "name": "Houston Community College Foundation (AcademicWorks)", "url": "https://hccsfoundation.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
-  {"id": "sjcd", "name": "San Jacinto College (AcademicWorks)", "url": "https://sjcd.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
   {"id": "pvamu", "name": "Prairie View A&M University (AcademicWorks)", "url": "https://pvamu.academicworks.com/opportunities", "platform": "academicworks", "region": "houston"},
 
   {"id": "uhd", "name": "University of Houston-Downtown scholarships", "url": "https://uhd.scholarships.ngwebsolutions.com/", "platform": "generic", "region": "houston"},
   {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
   {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "generic", "region": "houston"},
-  {"id": "lonestar", "name": "Lone Star College scholarships", "url": "https://www.lonestar.edu/scholarships", "platform": "generic", "region": "houston"},
-  {"id": "hccsfoundation-org", "name": "Houston Community College Foundation scholarship listings", "url": "https://hccsfoundation.org/ScholarshipListings", "platform": "generic", "region": "houston"},
   {"id": "ghcf", "name": "Greater Houston Community Foundation scholarships", "url": "https://www.ghcf.org/scholarships", "platform": "generic", "region": "houston"},
   {"id": "rodeohouston", "name": "RodeoHouston scholarships and grants", "url": "https://www.rodeohouston.com/scholarships-and-grants/", "platform": "generic", "region": "houston"},
   {"id": "thecb", "name": "Texas Higher Education Coordinating Board work-study and scholarships", "url": "https://www.highered.texas.gov/student-financial-aid-programs/work-study-scholarships/", "platform": "generic", "region": "texas"}

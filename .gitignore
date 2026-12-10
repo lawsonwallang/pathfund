@@ -7,3 +7,4 @@ data/llm_cache/
 data/extracted/
 data/labels/
 data/eval/*.full.txt
+data/eval/samples/
