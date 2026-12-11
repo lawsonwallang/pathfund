@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- Hand-written fixture in Scholarship Manager (ngwebsolutions) markup. Made-up Sample: content only. -->
+<html lang="en">
+<head><title>Scholarship Manager</title></head>
+<body>
+<div id="EP_content">
+  <form id="ScholarshipSearchForm" action="/Scholarships/Search" method="get">
+    <input type="search" id="SearchKeywords" name="keywords" value="">
+  </form>
+  <h2 id="ResultsHeading">5 scholarships</h2>
+  <ul class="list-unstyled ng-scholarship-search-results">
+
+    <!-- 1: the name links to an outside page; plain description -->
+    <li class="result">
+      <h3><a href="https://example.com/sample-band/scholarships" target="_blank">Sample:   Marching Band Award
+        <span class="sr-only">(opens in a new tab)</span><i class="far fa-external-link-alt" aria-hidden="true"></i></a></h3>
+      <div class="ng-force-wrap">To support outstanding students in the Sample marching band.<br>
+        <p>Visit the band <a href="https://example.com/sample-band/other">scholarships webpage</a> to learn more.</p>
+      </div>
+      <hr class="ng-scholarship-search-hr" aria-hidden="true">
+    </li>
+
+    <!-- 2: a label table with AMOUNT, and an SSO apply link in the text -->
+    <li class="result">
+      <h3>Sample: First-Gen Gator Scholarship</h3>
+      <div class="ng-force-wrap">
+        <table border="1">
+          <thead><tr><th colspan="2" scope="col"><p><span><strong>INSTITUTIONAL SCHOLARSHIP</strong></span></p></th></tr></thead>
+          <tbody>
+            <tr><td><p><span><strong>TYPE:</strong></span></p></td><td><p><span>Merit based</span></p></td></tr>
+            <tr><td><strong>AMOUNT:</strong></td><td><span>$1,000 <font color="#c0392b"></font>per semester</span></td></tr>
+            <tr><td><strong>GPA REQUIREMENT:</strong></td><td>Minimum 2.7 GPA</td></tr>
+            <tr><td><strong>OTHER REQUIREMENTS:</strong></td><td><ul><li>Sample: first-generation student</li><li>Enrolled in 12 or more credit hours</li></ul></td></tr>
+          </tbody>
+        </table>
+        <p><a href="https://nextgensso.example.com/sp/startSSO.ping?PartnerIdpId=https://login.example.edu/idp&amp;TargetResource=https%3a%2f%2fsample.scholarships.ngwebsolutions.com%2fScholarX_ApplyForScholarship.aspx%3fapplicationformid%3d123">Apply here</a></p>
+      </div>
+      <hr class="ng-scholarship-search-hr" aria-hidden="true">
+    </li>
+
+    <!-- 3 and 4: the same name twice; a relative login link, then a broken name link plus a mailto -->
+    <li class="result">
+      <h3>Sample: Endowed Scholarship in Accounting</h3>
+      <div class="ng-force-wrap">For undergraduate students in the Sample accounting program.
+        <p>Log in at the <a href="/ScholarX_StudentLanding.aspx">student portal</a> to apply.</p>
+      </div>
+      <hr class="ng-scholarship-search-hr" aria-hidden="true">
+    </li>
+    <li class="result">
+      <h3><a href=" scholarships webpage">Sample: Endowed Scholarship in Accounting<span class="sr-only">(opens in a new tab)</span></a></h3>
+      <div class="ng-force-wrap">For undergraduate students in the Sample accounting program.
+        Questions? Email <a href="mailto:sample@example.com">sample@example.com</a>.
+      </div>
+      <hr class="ng-scholarship-search-hr" aria-hidden="true">
+    </li>
+
+    <!-- 5: an amount range, so no single number; no link at all -->
+    <li class="result">
+      <h3>Sample: Graduate Research Fellowship</h3>
+      <div class="ng-force-wrap">
+        <table>
+          <tbody>
+            <tr><td><strong>AMOUNT:</strong></td><td>$500 - $1,000</td></tr>
+          </tbody>
+        </table>
+        Deadline is March 1. Graduate students in Sample sciences only.
+      </div>
+      <hr class="ng-scholarship-search-hr" aria-hidden="true">
+    </li>
+
+  </ul>
+</div>
+</body>
+</html>

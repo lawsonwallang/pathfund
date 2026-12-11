@@ -12,14 +12,17 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from scraper import academicworks
+from scraper import academicworks, ngwebsolutions
 from scraper.fetcher import Fetcher
 
 DATA_DIR = Path(__file__).parent / "data"
 SOURCES_PATH = DATA_DIR / "sources.json"
 SCRAPED_DIR = DATA_DIR / "scraped"
 
-ADAPTERS = {"academicworks": academicworks.scrape_site}  # more platforms in later slices
+ADAPTERS = {
+    "academicworks": academicworks.scrape_site,
+    "ngwebsolutions": ngwebsolutions.scrape_site,  # Scholarship Manager
+}
 
 
 def main():
