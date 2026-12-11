@@ -35,9 +35,11 @@ def extractor_settings(config, model=None):
     }
 
 
-def load_extractor(model=None, config_path=CONFIG_PATH):
+def load_extractor(model=None, config_path=CONFIG_PATH, **overrides):
+    """The configured extractor. `overrides` (e.g. prompt=, schema=) go to its
+    constructor; without them it is the eligibility extractor."""
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     provider = config["provider"]
     if provider not in PROVIDERS:
         raise SystemExit(f"Unknown provider {provider!r}; known: {', '.join(PROVIDERS)}")
-    return PROVIDERS[provider](**extractor_settings(config, model))
+    return PROVIDERS[provider](**extractor_settings(config, model), **overrides)

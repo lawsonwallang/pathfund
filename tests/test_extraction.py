@@ -6,12 +6,14 @@ fake Gemini client stands in for Google's API. Records are made-up Sample: data.
 import json
 
 import httpx
+import httpx2
 import pytest
-from google.genai import errors
+from google.genai import errors, types
 
 import extract
+import extraction
 from extraction import extractor_settings, gemini
-from extraction.base import AUDIENCES, FIELDS, PROMPT_VERSION, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
+from extraction.base import AUDIENCES, FIELDS, PROMPT, PROMPT_VERSION, REQUIREMENT_KEYS, SCHEMA, DailyQuotaExceeded, ExtractionFailed, record_text
 from extraction.cache import Cache, cache_key
 from extraction.gemini import GeminiExtractor, MissingAPIKey
 from extraction.validate import validate
@@ -255,6 +257,55 @@ def test_gemini_sends_schema_and_temperature_zero():
     assert call["config"].response_json_schema["properties"]["audience"]["items"]["enum"] == AUDIENCES
 
 
+def test_default_gemini_request_is_the_eligibility_prompt_and_schema_unchanged():
+    # The prompt/schema options must not change what extraction sends: exactly
+    # PROMPT + text, and a config with only these three settings.
+    extractor, _ = make_gemini(['{"ok": true}'])
+    extractor.extract("Sample text.")
+    call = extractor.client.models.calls[0]
+    assert call["contents"] == PROMPT + "Sample text."
+    expected = types.GenerateContentConfig(
+        temperature=0, response_mime_type="application/json", response_json_schema=SCHEMA)
+    assert call["config"].model_dump(exclude_none=True) == expected.model_dump(exclude_none=True)
+    assert set(call["config"].model_dump(exclude_none=True)) == {
+        "temperature", "response_mime_type", "response_json_schema"}
+
+
+def test_gemini_can_send_another_prompt_and_schema():
+    other_schema = {"type": "object", "properties": {"x": {"type": "string"}}}
+    extractor = GeminiExtractor("gemini-test", client=FakeClient(['{"x": "y"}']), sleep=lambda s: None,
+                                prompt="Sample: other task.\n", schema=other_schema)
+    extractor.extract("text")
+    call = extractor.client.models.calls[0]
+    assert call["contents"] == "Sample: other task.\ntext"
+    assert call["config"].response_json_schema == other_schema
+
+
+def test_load_extractor_passes_overrides_through(monkeypatch, tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(CONFIG))
+    seen = {}
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(extraction.PROVIDERS, "gemini", Recorder)
+    extraction.load_extractor(config_path=config, prompt="P", schema={"s": 1})
+    assert seen["prompt"] == "P" and seen["schema"] == {"s": 1}
+    seen.clear()
+    extraction.load_extractor(config_path=config)
+    assert "prompt" not in seen and "schema" not in seen  # defaults: the eligibility extractor
+
+
+def test_cache_file_labels_the_prompt_version(tmp_path):
+    cache = Cache(tmp_path)
+    cache.put("k1", "{}", "fake:model")
+    cache.put("k2", "{}", "fake:model", prompt_version="s1")
+    assert json.loads(cache.path("k1").read_text())["prompt_version"] == PROMPT_VERSION
+    assert json.loads(cache.path("k2").read_text())["prompt_version"] == "s1"
+
+
 def test_gemini_retries_after_429_using_suggested_delay():
     extractor, sleeps = make_gemini([rate_limited([RETRY_INFO]), '{"ok": true}'])
     assert extractor.extract("hello") == '{"ok": true}'
@@ -288,6 +339,20 @@ def test_gemini_retries_after_timeout():
     extractor, sleeps = make_gemini([httpx.ReadTimeout("stuck"), '{"ok": true}'])
     assert extractor.extract("hello") == '{"ok": true}'
     assert 15 in sleeps
+
+
+def test_gemini_retries_after_httpx2_timeout_and_network_errors():
+    # The SDK raises httpx2 errors, which are not subclasses of httpx's.
+    for error in [httpx2.ReadTimeout("stuck"), httpx2.ConnectError("no route"), httpx2.ReadError("reset")]:
+        extractor, sleeps = make_gemini([error, '{"ok": true}'])
+        assert extractor.extract("hello") == '{"ok": true}'
+        assert sleeps == [15] and extractor.api_calls == 2
+
+
+def test_gemini_gives_up_after_repeated_httpx2_timeouts():
+    extractor, _ = make_gemini([httpx2.ReadTimeout("stuck")] * 4)
+    with pytest.raises(ExtractionFailed, match="ReadTimeout"):
+        extractor.extract("hello")
 
 
 def test_gemini_gives_up_after_repeated_timeouts():

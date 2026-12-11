@@ -15,7 +15,8 @@ in extract_config.json), and handle the rest:
 import os
 import time
 
-import httpx  # the HTTP library google-genai uses; we only need its error types
+import httpx  # HTTP libraries google-genai uses; we only need their error types
+import httpx2
 from dotenv import load_dotenv
 from google.genai import errors, types
 
@@ -26,8 +27,11 @@ RETRY_CODES = {429, 500, 503}
 # A normal answer takes up to about a minute (the model reasons before answering),
 # so give each request 3 minutes before treating it as stuck and retrying.
 REQUEST_TIMEOUT_SECONDS = 180
-# Network-level failures (no HTTP status at all) that are worth retrying.
-NETWORK_ERRORS = (httpx.TimeoutException, httpx.ConnectError)
+# Network-level failures (no HTTP status at all) that are worth retrying. The
+# SDK sends through httpx2, whose errors are separate classes from httpx's.
+# httpx2.NetworkError covers connect, read, write and close errors.
+NETWORK_ERRORS = (httpx.TimeoutException, httpx.ConnectError,
+                  httpx2.TimeoutException, httpx2.NetworkError)
 
 
 class MissingAPIKey(Exception):
@@ -63,8 +67,13 @@ def suggested_delay(error):
 
 class GeminiExtractor:
     def __init__(self, model, requests_per_minute=5, max_attempts=4,
-                 client=None, sleep=time.sleep, clock=time.monotonic):
+                 client=None, sleep=time.sleep, clock=time.monotonic,
+                 prompt=PROMPT, schema=SCHEMA):
         self.model = model
+        # The eligibility prompt and schema by default; another task (e.g. the
+        # pages adapter's split) passes its own. Defaults keep extraction unchanged.
+        self.prompt = prompt
+        self.schema = schema
         self.name = f"gemini:{model}"
         self.interval = 60.0 / requests_per_minute  # seconds between requests
         self.max_attempts = max_attempts
@@ -98,14 +107,14 @@ class GeminiExtractor:
         config = types.GenerateContentConfig(
             temperature=0,
             response_mime_type="application/json",
-            response_json_schema=SCHEMA,
+            response_json_schema=self.schema,
         )
         for attempt in range(1, self.max_attempts + 1):
             self._throttle()
             self.api_calls += 1
             try:
                 response = self.client.models.generate_content(
-                    model=self.model, contents=PROMPT + text, config=config,
+                    model=self.model, contents=self.prompt + text, config=config,
                 )
             except errors.APIError as error:
                 if error.code == 429 and is_daily_quota(error):

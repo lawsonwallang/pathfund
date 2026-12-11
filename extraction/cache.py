@@ -37,8 +37,9 @@ class Cache:
             return None
         return json.loads(path.read_text(encoding="utf-8"))["raw"]
 
-    def put(self, key, raw, extractor_name):
-        """Store a raw answer. Only successful answers are stored; failures are never cached."""
+    def put(self, key, raw, extractor_name, prompt_version=PROMPT_VERSION):
+        """Store a raw answer. Only successful answers are stored; failures are never cached.
+        prompt_version is only a label in the file; the key already includes it."""
         self.dir.mkdir(parents=True, exist_ok=True)
-        entry = {"extractor": extractor_name, "prompt_version": PROMPT_VERSION, "raw": raw}
+        entry = {"extractor": extractor_name, "prompt_version": prompt_version, "raw": raw}
         self.path(key).write_text(json.dumps(entry, indent=2), encoding="utf-8")
