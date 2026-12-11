@@ -6,7 +6,7 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 ## Status
 
-Milestone 4 of 6 in progress: 3,544 real scholarships scraped from 7 Texas university sources (2,850 currently open).
+Milestone 4 of 6 in progress: 5,131 real scholarships scraped from 8 Texas universities (2,603 marked open; the 2,117 from UT Austin and UHD have no status on their sites).
 
 Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout (95.8% on the tuning set), gemini-3.5-flash-lite, prompt v3.
 
@@ -47,8 +47,8 @@ Note: `data/scholarships.json` is placeholder sample data. Real scraped listings
 
 ## Scraping (in progress)
 
-So far it has collected 3,544 scholarships from the University of Houston Foundation, Prairie View A&M, Texas State, UTSA, Sam Houston State, Texas Woman's University and the Texas Exes (UT Austin), using one adapter that works across every school on the AcademicWorks platform.
+So far it has collected 5,131 scholarships from the University of Houston Foundation, Prairie View A&M, Texas State, UTSA, Sam Houston State, Texas Woman's University, UT Austin and UH-Downtown, using two adapters: one for every school on the AcademicWorks platform and one for Scholarship Manager (NG Web Solutions) sites.
 
-`python scrape.py uhf` scrapes one source from `data/sources.json`. Right now only AcademicWorks sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
+`python scrape.py uhf` scrapes one source from `data/sources.json`. Right now AcademicWorks and Scholarship Manager sites are supported. The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
 
 `python extract.py` uses an LLM (Gemini's free tier for now) to read a 20-record sample and pull out structured eligibility fields: level, majors, GPA, location, requirements, amount, essay, and who the award is for. Every answer is validated and flagged if anything looks wrong, and cached so reruns are free. The model is swappable through `extract_config.json`.

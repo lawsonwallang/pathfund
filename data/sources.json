@@ -5,9 +5,9 @@
   {"id": "utsa", "name": "University of Texas at San Antonio (AcademicWorks)", "url": "https://utsa.academicworks.com/opportunities", "platform": "academicworks", "region": "san-antonio"},
   {"id": "shsu", "name": "Sam Houston State University (AcademicWorks)", "url": "https://shsu.academicworks.com/opportunities", "platform": "academicworks", "region": "huntsville"},
   {"id": "twu", "name": "Texas Woman's University (AcademicWorks)", "url": "https://twu.academicworks.com/opportunities", "platform": "academicworks", "region": "denton"},
-  {"id": "texasexes", "name": "Texas Exes, UT Austin alumni association (AcademicWorks)", "url": "https://texasexes.academicworks.com/opportunities", "platform": "academicworks", "region": "austin"},
+  {"id": "utexas", "name": "UT Austin LASSO (Scholarship Manager)", "url": "https://utexas.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "austin"},
+  {"id": "uhd", "name": "University of Houston-Downtown (Scholarship Manager)", "url": "https://uhd.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "houston"},
 
-  {"id": "uhd", "name": "University of Houston-Downtown scholarships", "url": "https://uhd.scholarships.ngwebsolutions.com/", "platform": "generic", "region": "houston"},
   {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
   {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "generic", "region": "houston"},
   {"id": "ghcf", "name": "Greater Houston Community Foundation scholarships", "url": "https://www.ghcf.org/scholarships", "platform": "generic", "region": "houston"},
