@@ -7,6 +7,7 @@
   {"id": "twu", "name": "Texas Woman's University (AcademicWorks)", "url": "https://twu.academicworks.com/opportunities", "platform": "academicworks", "region": "denton"},
   {"id": "utexas", "name": "UT Austin LASSO (Scholarship Manager)", "url": "https://utexas.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "austin"},
   {"id": "uhd", "name": "University of Houston-Downtown (Scholarship Manager)", "url": "https://uhd.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "houston"},
+  {"id": "tmcf", "name": "Thurgood Marshall College Fund", "url": "https://tmcf.org/scholarships/open-scholarships", "platform": "tmcf", "region": "national"},
 
   {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
   {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "generic", "region": "houston"},

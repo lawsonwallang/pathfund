@@ -4,7 +4,7 @@
 |---|---|---|
 | `scholarships.json` | Placeholder sample scholarships used by `search.py` (names start with `Sample:`) | yes |
 | `students/` | Sample student profiles for `search.py` | yes |
-| `sources.json` | Seed list of real scholarship sites to scrape: `id`, `name`, `url`, `platform` (`academicworks`, `ngwebsolutions` or `generic`), `region` | yes |
+| `sources.json` | Seed list of real scholarship sites to scrape: `id`, `name`, `url`, `platform` (`academicworks`, `ngwebsolutions`, `tmcf` or `generic`), `region` | yes |
 | `raw/` | Cached HTML pages, one folder per website | **no** (local only) |
 | `scraped/` | Scraper output, one JSON file per source | **no** (local only) |
 | `llm_cache/` | Raw LLM answers, one file per question (keyed by a hash of text + model + prompt version) | **no** (local only) |
@@ -23,7 +23,7 @@ python scrape.py uhf            # writes data/scraped/uhf.json
 python scrape.py uhf --limit 5  # just the first 5 scholarships, for a quick try
 ```
 
-`uhf` is an `id` from `sources.json`. Only `academicworks` and `ngwebsolutions` sources can be scraped so far; `generic` ones are listed for later.
+`uhf` is an `id` from `sources.json`. Only `academicworks`, `ngwebsolutions` and `tmcf` sources can be scraped so far; `generic` ones are listed for later.
 
 The first run downloads every page politely (it checks robots.txt and waits 3 seconds between requests), so a site with about 75 scholarships takes about 4 minutes. Every page is saved in `raw/`, so later runs take seconds and make no requests. To force a fresh download of a site, delete its folder, for example `raw/uhf.academicworks.com/`.
 
