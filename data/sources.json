@@ -8,6 +8,7 @@
   {"id": "utexas", "name": "UT Austin LASSO (Scholarship Manager)", "url": "https://utexas.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "austin"},
   {"id": "uhd", "name": "University of Houston-Downtown (Scholarship Manager)", "url": "https://uhd.scholarships.ngwebsolutions.com/Scholarships/Search", "platform": "ngwebsolutions", "region": "houston"},
   {"id": "tmcf", "name": "Thurgood Marshall College Fund", "url": "https://tmcf.org/scholarships/open-scholarships", "platform": "tmcf", "region": "national"},
+  {"id": "tsu", "name": "Texas Southern University (school pages)", "url": "https://tsu.edu", "platform": "pages", "region": "houston", "pages": ["https://tsu.edu/academics/colleges-and-schools/jhj-school-of-business/scholarships.php", "https://tsu.edu/academics/colleges-and-schools/honors-college/honors-scholarships/index.php", "https://tsu.edu/academics/colleges-and-schools/tsulaw/financial-aid/external-scholarships.php"]},
 
   {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
   {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "generic", "region": "houston"},
