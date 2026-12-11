@@ -12,7 +12,7 @@ import json
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from scraper import academicworks, ngwebsolutions
+from scraper import academicworks, ngwebsolutions, tmcf
 from scraper.fetcher import Fetcher
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -22,6 +22,7 @@ SCRAPED_DIR = DATA_DIR / "scraped"
 ADAPTERS = {
     "academicworks": academicworks.scrape_site,
     "ngwebsolutions": ngwebsolutions.scrape_site,  # Scholarship Manager
+    "tmcf": tmcf.scrape_site,  # Thurgood Marshall College Fund
 }
 
 
