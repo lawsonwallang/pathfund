@@ -6,4 +6,7 @@ beautifulsoup4
 pytest
 google-genai
 python-dotenv
+fastapi
+uvicorn
+httpx
 ruff==0.17.7

@@ -16,7 +16,7 @@ Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout 
 | 2 | Eligibility filtering (hybrid search) | Done |
 | 3 | Store embeddings in PostgreSQL with pgvector | Done |
 | 4 | Scrape real listings, extract eligibility with an LLM, validate + deduplicate | In progress |
-| 5 | FastAPI endpoint for search | |
+| 5 | FastAPI backend: match, scholarship details, health | In progress |
 | 6 | Simple web frontend | |
 
 ## Run it
@@ -38,6 +38,26 @@ Student profiles live in `data/students/`. Scholarships the student isn't eligib
 The first run downloads a small embedding model (about 70 MB).
 
 You need PostgreSQL running locally with a database called `pathfund` and the [pgvector](https://github.com/pgvector/pgvector) extension enabled. To use a different database, set `DATABASE_URL` (for example `postgresql://user@host/dbname`). Rerun `load_scholarships.py` after editing `data/scholarships.json`.
+
+## Run the API (milestone 5)
+
+```bash
+uvicorn api.main:app --reload     # loads the embedding model once, then serves on http://localhost:8000
+```
+
+Open http://localhost:8000/docs to try every endpoint in the browser.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /match?sort=relevance&limit=10` | Body: a student profile (`school`, `level`, `majors`, `gpa`, `city`, `county`, `state`, `first_gen`, `gender`, `about`; all optional). Returns eligible scholarships ranked by fit, or with `sort=deadline` by soonest deadline (unknown deadlines last), each with its amount, deadline, links, why it matches, and what to check yourself. |
+| `GET /scholarships/{key}` | One scholarship by its key (from `/match`), including ones no longer listed (`active: false`) or past their deadline (`expired: true`). |
+| `GET /health` | 200 with the number of active scholarships, or 503 if the database is down. |
+
+Names can be written loosely ("UH", "CS", "Harris County"): they're normalized with the same tables used to clean scholarships. Input is checked before anything runs (for example GPA must be 0 to 5, `level` is `undergraduate` or `graduate`, `state` is two letters); a bad request gets a 422 saying which field is wrong.
+
+**Privacy:** a profile sent to `/match` is used only to run that search. It is never logged or stored; the server log shows only the method, path and status code.
+
+A future frontend can call the API from the browser: set `PATHFUND_CORS_ORIGINS` to its address (comma-separated; default `http://localhost:5173,http://localhost:3000`).
 
 ## How it works
 
