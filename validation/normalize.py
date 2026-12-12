@@ -34,6 +34,15 @@ SCHOOL_ALIASES = {
 # "TMCF member school(s)" means the TMCF member schools Pathfund covers.
 TMCF_MEMBER_SCHOOLS = ["Prairie View A&M University", "Texas Southern University"]
 
+# The UH System campuses: the UH Foundation (source uhf) funds students at all of them.
+UH_SYSTEM = ["University of Houston", "University of Houston-Downtown", "University of Houston-Clear Lake",
+             "University of Houston-Victoria"]
+
+# Words that aren't a school by themselves ("any major offered by the University").
+# They're dropped from schools and counted in the report; the record may then get its
+# source's school (validation/rules.py source_schools).
+GENERIC_SCHOOL_KEYS = {"university", "college", "school", "institution", "campus"}
+
 
 def school_key(name):
     """A loose form for matching: "Univ. of Houston" and "university of houston" agree."""
@@ -59,11 +68,16 @@ def canonical_schools(name):
     return [canonical] if canonical else None
 
 
-def normalize_schools(schools, unrecognized=None):
+def normalize_schools(schools, unrecognized=None, generic=None):
     """Canonical names, in order, without repeats. Unknown names are kept as written
-    (trimmed) and added to `unrecognized` (a Counter) when given."""
+    (trimmed) and added to `unrecognized` (a Counter) when given. A bare generic word
+    like "University" is not a school: it is dropped and added to `generic`."""
     out = []
     for name in schools:
+        if school_key(name) in GENERIC_SCHOOL_KEYS:
+            if generic is not None:
+                generic[name.strip()] += 1
+            continue
         found = canonical_schools(name)
         if found is None:
             found = [name.strip()]
@@ -137,6 +151,13 @@ def normalize_citizenship(text):
     return "other"
 
 
+# --- counties -----------------------------------------------------------------------
+
+def normalize_county(county):
+    """"Bexar County" -> "Bexar", so it matches a student who types "Bexar"."""
+    return re.sub(r"\s+county$", "", county.strip(), flags=re.IGNORECASE)
+
+
 # --- one record --------------------------------------------------------------------
 
 def is_flagged(flags, field):
@@ -144,7 +165,7 @@ def is_flagged(flags, field):
     return any(f.startswith(f"{field}:") for f in flags)
 
 
-def normalize_eligibility(eligibility, flags, unrecognized=None):
+def normalize_eligibility(eligibility, flags, unrecognized=None, generic=None):
     """Return (new eligibility, original values of the fields that changed).
     A flagged field is left exactly as the model gave it (flag, never fix)."""
     out = dict(eligibility)
@@ -156,7 +177,13 @@ def normalize_eligibility(eligibility, flags, unrecognized=None):
     def is_str_list(v):
         return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
-    for field, fn in (("schools", lambda v: normalize_schools(v, unrecognized)), ("majors", normalize_majors)):
+    county = eligibility.get("county")
+    if isinstance(county, str) and not is_flagged(flags, "county"):
+        new = normalize_county(county)
+        if new != county:
+            out["county"], original["county"] = new, county
+    for field, fn in (("schools", lambda v: normalize_schools(v, unrecognized, generic)),
+                      ("majors", normalize_majors)):
         value = eligibility.get(field)
         if is_str_list(value) and not is_flagged(flags, field):
             new = fn(value)

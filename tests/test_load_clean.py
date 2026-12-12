@@ -148,3 +148,19 @@ def test_describe_real_and_sample_results():
     assert search.describe(real) == ["$1,000 | 2027-03-01 | https://sample.example.com/1",
                                      "check eligibility: citizenship us_citizen"]
     assert search.describe({"eligibility": "Sample: text"}) == ["Sample: text"]
+
+
+def test_schools_source_is_loaded_and_cleared_with_an_unusable_school_list():
+    row = load_clean.record_to_row({**clean_record(), "schools_source": "source"})
+    assert row["schools_source"] == "source"
+    flagged = {**clean_record(schools="UH"), "schools_source": "text", "flags": ["schools: expected a list"]}
+    row = load_clean.record_to_row(flagged)
+    assert row["schools"] == [] and row["schools_source"] is None
+
+
+def test_describe_says_when_schools_were_inferred():
+    from datetime import date
+    r = {"amount_text": None, "deadline": None, "apply_url": None, "url": "https://sample.example.com/1",
+         "citizenship": None, "schools": ["Prairie View A&M University"], "schools_source": "source"}
+    assert search.describe(r)[1] == "for students at: Prairie View A&M University (inferred from where it's listed)"
+    assert search.describe({**r, "schools_source": "text"})[1] == "for students at: Prairie View A&M University"

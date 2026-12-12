@@ -325,3 +325,83 @@ def test_flagged_model_deadline_never_drops_a_record():
     kept, _, _ = one(record, output=eligibility(deadline="2020-01-01"),
                      flags=["deadline: 2020-01-01 year and day not found in text"])
     assert kept and kept[0]["deadline"] is None
+
+
+# --- implicit source schools, county, generic school names --------------------------------
+
+from validation.normalize import UH_SYSTEM, normalize_county  # noqa: E402
+from validation.rules import SOURCE_SCHOOLS, source_schools  # noqa: E402
+
+
+def test_county_suffix_is_stripped():
+    assert normalize_county("Bexar County") == "Bexar"
+    assert normalize_county("Fort Bend county ") == "Fort Bend"
+    assert normalize_county("Harris") == "Harris"
+    assert normalize_county("County") == "County"  # nothing left to strip to
+
+
+def test_county_normalized_with_original_kept_unless_flagged():
+    out, original = normalize_eligibility(eligibility(county="Bexar County"), flags=[])
+    assert out["county"] == "Bexar" and original["county"] == "Bexar County"
+    out, original = normalize_eligibility(eligibility(county="Bexar County"), flags=["county: Sample flag"])
+    assert out["county"] == "Bexar County" and "county" not in original
+
+
+def test_bare_university_is_not_a_school():
+    generic, unknown = Counter(), Counter()
+    assert normalize_schools(["University", "the University", "UH"], unknown, generic) == ["University of Houston"]
+    assert generic == Counter({"University": 1, "the University": 1}) and not unknown
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("pvamu", ["Prairie View A&M University"]),
+    ("tsu", ["Texas Southern University"]),
+    ("uhd", ["University of Houston-Downtown"]),
+    ("utexas", ["The University of Texas at Austin"]),
+    ("uhf", UH_SYSTEM),
+    ("tmcf", ["Prairie View A&M University", "Texas Southern University"]),
+])
+def test_source_school_is_inferred_when_the_text_names_none(source, expected):
+    assert source_schools(source, "main", eligibility(schools=None)) == expected
+    assert source_schools(source, "flexible", eligibility(schools=[])) == expected
+
+
+def test_uhf_covers_the_whole_uh_system():
+    assert SOURCE_SCHOOLS["uhf"] == ["University of Houston", "University of Houston-Downtown",
+                                     "University of Houston-Clear Lake", "University of Houston-Victoria"]
+
+
+def test_no_source_school_for_external_section_or_non_university_source_or_flags():
+    assert source_schools("pvamu", "external", eligibility(schools=None)) is None
+    assert source_schools("ghcf", "main", eligibility(schools=None)) is None
+    assert source_schools("newsource", "main", eligibility(schools=None)) is None
+    assert source_schools("pvamu", "main", eligibility(schools=None), ["schools: Sample flag"]) is None
+
+
+def test_extracted_schools_always_win():
+    assert source_schools("pvamu", "main", eligibility(schools=["Texas Southern University"])) is None
+
+
+def test_clean_marks_where_schools_came_from():
+    records = [("pvamu", scraped(1), eligibility(schools=None), []),
+               ("pvamu", scraped(2), eligibility(schools=["Rice"]), []),
+               ("pvamu", scraped(3, section="external"), eligibility(schools=None), []),
+               ("pvamu", scraped(4), eligibility(schools=["University"]), [])]
+    kept, _, stats = run_clean(records)
+    by_n = {r["url"].rsplit("/", 1)[1]: r for r in kept}
+    assert by_n["1"]["eligibility"]["schools"] == ["Prairie View A&M University"]
+    assert by_n["1"]["schools_source"] == "source" and "inferred from source pvamu" in by_n["1"]["notes"][0]
+    assert by_n["2"]["eligibility"]["schools"] == ["Rice University"] and by_n["2"]["schools_source"] == "text"
+    assert by_n["3"]["eligibility"]["schools"] is None and by_n["3"]["schools_source"] is None
+    # "University" is dropped as generic, leaving no school, so the source's school applies.
+    assert by_n["4"]["eligibility"]["schools"] == ["Prairie View A&M University"]
+    assert by_n["4"]["schools_source"] == "source" and by_n["4"]["original"]["schools"] == ["University"]
+    assert stats["schools_source"] == Counter({"source": 2, "text": 1, "none": 1})
+    assert stats["generic_schools"] == Counter({"University": 1})
+
+
+def test_report_shows_school_sources_and_generic_names():
+    _, _, stats = run_clean([("pvamu", scraped(1), eligibility(schools=["University"]), [])])
+    report = validate_clean.format_report(stats, Counter(), "in.json", TODAY, ["pvamu"])
+    assert "from the text 0, inferred from the source 1, no restriction 0" in report
+    assert "Generic school names dropped (not a real school): University (1)" in report

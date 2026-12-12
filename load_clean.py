@@ -35,7 +35,7 @@ TEXT_FIELDS = ["state", "county", "city"]
 REQUIREMENT_KEYS = ["first_gen", "gender", "other"]  # citizenship has its own column
 
 COLUMNS = ["key", "source", "name", "url", "apply_url", "description", "amount", "amount_text",
-           "deadline", "deadline_source", "level", "majors", "schools", "audience", "min_gpa",
+           "deadline", "deadline_source", "level", "majors", "schools", "schools_source", "audience", "min_gpa",
            "citizenship", "state", "county", "city", "requirements", "flags"]
 
 
@@ -70,6 +70,7 @@ def record_to_row(record):
         "amount_text": record.get("amount_text"),
         "deadline": record.get("deadline"),             # resolved by validation (ISO or None)
         "deadline_source": record.get("deadline_source"),
+        "schools_source": record.get("schools_source"),  # text / source (inferred) / None
         "flags": flags,
     }
     # The listing's own amount first; the model's only if it wasn't flagged.
@@ -81,6 +82,8 @@ def record_to_row(record):
     for field in LIST_FIELDS:
         value = elig.get(field)
         row[field] = value if _is_str_list(value) and usable(field) else []
+    if not row["schools"]:
+        row["schools_source"] = None
     gpa = elig.get("min_gpa")
     row["min_gpa"] = gpa if _is_number(gpa) and usable("min_gpa") else None
     for field in TEXT_FIELDS:

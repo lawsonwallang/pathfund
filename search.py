@@ -205,7 +205,7 @@ TABLES = {
         "table": "scholarships",
         "visible": "s.active AND (s.deadline IS NULL OR s.deadline >= %(today)s::date)",
         "tie": "key",
-        "columns": "key, name, url, apply_url, amount_text, deadline, citizenship",
+        "columns": "key, name, url, apply_url, amount_text, deadline, citizenship, schools, schools_source",
     },
     # The placeholder demo (load_scholarships.py, data/scholarships.json).
     "sample": {
@@ -289,12 +289,16 @@ def search(conn, profile, student, model, top_k=5, kind="real", today=None, quer
 
 def describe(r):
     """The lines printed under a result: the sample's eligibility text, or for a real
-    record its award, deadline, link, and citizenship (shown, not matched)."""
+    record its award, deadline, link, who it's for (saying when the school was inferred
+    from the site that lists it), and citizenship (shown, not matched)."""
     if "eligibility" in r:
         return [r["eligibility"]]
     award = r["amount_text"] or "amount not stated"
     deadline = r["deadline"].isoformat() if r["deadline"] else "deadline unknown"
     lines = [f"{award} | {deadline} | {r['apply_url'] or r['url']}"]
+    if r.get("schools"):
+        inferred = " (inferred from where it's listed)" if r.get("schools_source") == "source" else ""
+        lines.append(f"for students at: {', '.join(r['schools'])}{inferred}")
     if r["citizenship"]:
         lines.append(f"check eligibility: citizenship {r['citizenship']}")
     return lines

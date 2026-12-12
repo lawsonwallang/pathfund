@@ -8,6 +8,8 @@ import re
 from collections import defaultdict
 from datetime import date, datetime
 
+from validation.normalize import TMCF_MEMBER_SCHOOLS, UH_SYSTEM
+
 # --- drop rules ----------------------------------------------------------------------
 
 # Reasons, in the order they are checked (the first that applies is the reason).
@@ -140,6 +142,36 @@ HOME_SCHOOL = {
     "rodeohouston": None,
     "thecb": None,
 }
+
+# --- implicit schools from the source ----------------------------------------------------
+#
+# A university's own scholarship site lists awards for its own students, even when the
+# listing text never names the school. Without this, a PVAMU award with no school in its
+# text would be shown to a UH student as if it were open to anyone.
+# Separate from HOME_SCHOOL (used by dedupe): uhf funds the whole UH System and TMCF's
+# listings are mapped to the TMCF member schools Pathfund covers.
+SOURCE_SCHOOLS = {
+    **{source: [school] for source, school in HOME_SCHOOL.items() if school},
+    "uhf": UH_SYSTEM,
+    "tmcf": TMCF_MEMBER_SCHOOLS,
+}
+# A source's "external" section lists outside awards (open beyond the school): no restriction.
+NO_SOURCE_SCHOOL_SECTIONS = {"external"}
+
+
+def source_schools(source, section, eligibility, flags=()):
+    """The schools to add as an implicit restriction, or None to leave the record as is.
+
+    Only when the extracted schools are empty: explicitly extracted schools always win.
+    Never for the external section, a source with no school (ghcf, thecb, ...), a
+    flagged schools value, or a malformed one (flag, never fix)."""
+    if section in NO_SOURCE_SCHOOL_SECTIONS or source not in SOURCE_SCHOOLS:
+        return None
+    schools = eligibility.get("schools")
+    if schools not in (None, []) or any(f.startswith("schools:") for f in flags):
+        return None
+    return list(SOURCE_SCHOOLS[source])
+
 
 _YEAR_PREFIX = re.compile(r"^\d{4}\s*[-–]\s*\d{2,4}\s+")
 # A trailing "(Undergraduate)", "(Undergraduate and MBA)", "(Undergraduate and Graduate)" ...

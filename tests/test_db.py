@@ -60,7 +60,7 @@ def record(n, deadline="2027-03-01", **overrides):
 
 def test_migrations_rename_the_sample_table_and_rerun_as_no_ops(conn):
     import migrate
-    assert migrate.migrate(conn) == ["001", "002"]
+    assert migrate.migrate(conn) == [v for v, _ in migrate.migration_files()]  # all of them, in order
     assert migrate.migrate(conn) == []  # second run: nothing to do
     tables = {r[0] for r in conn.execute(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")}
@@ -68,6 +68,9 @@ def test_migrations_rename_the_sample_table_and_rerun_as_no_ops(conn):
     sample_cols = {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns "
                                               "WHERE table_schema = current_schema() AND table_name = 'sample_scholarships'")}
     assert "eligibility" in sample_cols
+    real_cols = {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns "
+                                            "WHERE table_schema = current_schema() AND table_name = 'scholarships'")}
+    assert "schools_source" in real_cols
 
 
 def test_migration_keeps_rows_of_a_pre_migration_database(conn):

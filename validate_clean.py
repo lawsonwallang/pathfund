@@ -12,7 +12,9 @@ makes no LLM calls, and writes (all git-ignored, local only):
     data/clean/report.txt          the report printed at the end
 
 Order: drop rules (validation/rules.py) -> normalize kept records (validation/normalize.py)
--> dedupe. Extraction flags stay on every record; flagged values are never changed.
+-> implicit source schools -> dedupe. Each kept record's "schools_source" says where its
+schools came from: "text" (extracted), "source" (inferred from the university site that
+lists it; see rules.source_schools) or null (no school restriction). Extraction flags stay on every record; flagged values are never changed.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from pathlib import Path
 
 import extract
 from validation.normalize import normalize_eligibility
-from validation.rules import REASONS, dedupe, drop_reason, resolve_deadline
+from validation.rules import REASONS, dedupe, drop_reason, resolve_deadline, source_schools
 
 DATA = Path(__file__).resolve().parent / "data"
 DEFAULT_EXTRACTED = extract.output_path(extract.ALL_MODEL, sample_name=extract.ALL_NAME)
@@ -64,7 +66,7 @@ def base_record(result, scraped):
     if not record["description"]:
         record["description"] = scraped.get("summary")
     record.update({"eligibility": result.get("output"), "flags": list(result.get("flags") or []),
-                   "deadline": None, "deadline_source": None, "notes": [], "original": {},
+                   "deadline": None, "deadline_source": None, "schools_source": None, "notes": [], "original": {},
                    "duplicates_dropped": []})
     return record
 
@@ -72,7 +74,8 @@ def base_record(result, scraped):
 def clean(extracted, scraped_by_key, today, source_order):
     """Return (kept, dropped, stats). Pure: reads nothing, writes nothing."""
     stats = {"by_source": defaultdict(Counter), "reasons": Counter(), "deadline_sources": Counter(),
-             "normalized": Counter(), "unrecognized_schools": Counter(), "duplicates": Counter()}
+             "normalized": Counter(), "unrecognized_schools": Counter(), "generic_schools": Counter(),
+             "duplicates": Counter(), "schools_source": Counter()}
     kept, dropped = [], []
     for result in extracted:
         source = result["source"]
@@ -97,9 +100,18 @@ def clean(extracted, scraped_by_key, today, source_order):
             dropped.append({**record, "reason": reason})
             continue
         record["eligibility"], record["original"] = normalize_eligibility(
-            record["eligibility"], record["flags"], stats["unrecognized_schools"])
+            record["eligibility"], record["flags"], stats["unrecognized_schools"], stats["generic_schools"])
         for field in record["original"]:
             stats["normalized"][field] += 1
+        # No school named in the text: the university site it's listed on is the restriction.
+        inferred = source_schools(source, record.get("section"), record["eligibility"], record["flags"])
+        if inferred:
+            record["eligibility"]["schools"] = inferred
+            record["schools_source"] = "source"
+            record["notes"].append(f"schools inferred from source {source}, not stated in the text")
+        elif record["eligibility"].get("schools"):
+            record["schools_source"] = "text"
+        stats["schools_source"][record["schools_source"] or "none"] += 1
         kept.append(record)
 
     kept, duplicates = dedupe(kept, source_order)
@@ -151,7 +163,14 @@ def format_report(stats, waiting, input_path, today, source_order):
                  f"text {ds['text']}, unknown {ds['unknown']} (unknown deadlines are kept)")
     n = stats["normalized"]
     lines.append(f"Normalized (records changed): schools {n['schools']}, majors {n['majors']}, "
-                 f"citizenship {n['requirements.citizenship']}")
+                 f"citizenship {n['requirements.citizenship']}, county {n['county']}")
+    src = stats["schools_source"]
+    lines.append(f"Schools (kept records before dedupe): from the text {src['text']}, inferred from the source "
+                 f"{src['source']}, no restriction {src['none']}")
+    generic = stats["generic_schools"]
+    if generic:
+        lines.append("Generic school names dropped (not a real school): "
+                     + ", ".join(f"{name} ({count})" for name, count in generic.most_common()))
     unknown = stats["unrecognized_schools"]
     if unknown:
         top = ", ".join(f"{name} ({count})" for name, count in unknown.most_common(15))
