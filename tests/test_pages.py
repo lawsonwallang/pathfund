@@ -17,11 +17,13 @@ OTHER = "https://example.edu/other/scholarships.php"
 SOURCE = {"id": "sample", "platform": "pages", "pages": [PAGE]}
 
 # What a good splitter answers for the fixture (lines are listed in the test below).
-GOOD = {"scholarships": [
-    {"name": "Sample: River Oaks Scholarship", "start_line": 4, "end_line": 7},
-    {"name": "Sample: Bayou Leaders Award", "start_line": 8, "end_line": 9},
-    {"name": "Sample: River Oaks Scholarship", "start_line": 10, "end_line": 11},
-]}
+GOOD = {
+    "scholarships": [
+        {"name": "Sample: River Oaks Scholarship", "start_line": 4, "end_line": 7},
+        {"name": "Sample: Bayou Leaders Award", "start_line": 8, "end_line": 9},
+        {"name": "Sample: River Oaks Scholarship", "start_line": 10, "end_line": 11},
+    ]
+}
 
 
 def fixture(name):
@@ -60,32 +62,51 @@ class FakeFetcher:
 def run(splitter=None, pages=None, cache=None, tmp_path=None, **kwargs):
     log = []
     fetcher = FakeFetcher(pages if pages is not None else {PAGE: fixture("pages_sample.html")})
-    records = scrape_source(fetcher, kwargs.pop("source", SOURCE), splitter or FakeSplitter(),
-                            cache or Cache(tmp_path), log=log.append, **kwargs)
+    records = scrape_source(
+        fetcher,
+        kwargs.pop("source", SOURCE),
+        splitter or FakeSplitter(),
+        cache or Cache(tmp_path),
+        log=log.append,
+        **kwargs,
+    )
     return records, log, fetcher
 
 
 # --- main text ------------------------------------------------------------------
+
 
 def test_main_lines_keep_content_and_drop_navigation():
     texts = [line["text"] for line in lines()]
     assert texts[0] == "Sample: School Scholarships"
     assert texts[3] == "Sample: River Oaks Scholarship"
     joined = "\n".join(texts)
-    for not_content in ["Sample University home", "Home", "Quicklinks", "Apply Now", "Search", "© 2026", "not content"]:
+    for not_content in [
+        "Sample University home",
+        "Home",
+        "Quicklinks",
+        "Apply Now",
+        "Search",
+        "© 2026",
+        "not content",
+    ]:
         assert not_content not in joined
     assert len(texts) == 12
 
 
 def test_wrapped_source_lines_become_one_line():
-    assert lines()[1]["text"] == ("The School of Sample is committed to supporting students through "
-                                  "scholarships. This intro is wrapped over several source lines.")
+    assert lines()[1]["text"] == (
+        "The School of Sample is committed to supporting students through "
+        "scholarships. This intro is wrapped over several source lines."
+    )
 
 
 def test_links_stay_on_their_line_absolute_and_mailto_dropped():
     by_line = {i: line["links"] for i, line in enumerate(lines(), 1) if line["links"]}
-    assert by_line == {6: ["https://example.edu/apply/river-oaks"],  # relative made absolute
-                       9: ["https://example.com/bayou-leaders"]}   # line 7's mailto is not kept
+    assert by_line == {
+        6: ["https://example.edu/apply/river-oaks"],  # relative made absolute
+        9: ["https://example.com/bayou-leaders"],
+    }  # line 7's mailto is not kept
 
 
 def test_numbered_text_is_what_the_splitter_reads():
@@ -98,13 +119,18 @@ def test_numbered_text_is_what_the_splitter_reads():
 
 # --- turning the answer into records ----------------------------------------------
 
+
 def test_records_are_the_page_text_word_for_word():
     records, _ = apply_split(lines(), json.dumps(GOOD), PAGE)
     assert [r["name"] for r in records] == [
-        "Sample: River Oaks Scholarship", "Sample: Bayou Leaders Award", "Sample: River Oaks Scholarship"]
+        "Sample: River Oaks Scholarship",
+        "Sample: Bayou Leaders Award",
+        "Sample: River Oaks Scholarship",
+    ]
     assert records[0]["description"] == (
         "Sample: River Oaks Scholarship\nFor full-time juniors and seniors with a 3.0 GPA.\n"
-        "Apply at the River Oaks application by March 1.\nQuestions: email us.")
+        "Apply at the River Oaks application by March 1.\nQuestions: email us."
+    )
 
 
 def test_url_is_page_plus_slug_and_repeats_stay_unique():
@@ -136,18 +162,28 @@ def test_uncovered_lines_are_flagged():
 
 
 def test_bad_range_is_flagged_and_skipped():
-    answer = {"scholarships": [{"name": "Sample: Ghost Award", "start_line": 11, "end_line": 40},
-                               {"name": "Sample: Backwards Award", "start_line": 9, "end_line": 8}]}
+    answer = {
+        "scholarships": [
+            {"name": "Sample: Ghost Award", "start_line": 11, "end_line": 40},
+            {"name": "Sample: Backwards Award", "start_line": 9, "end_line": 8},
+        ]
+    }
     records, flags = apply_split(lines(), json.dumps(answer), PAGE)
     assert records == []
     assert [f.split(":")[0] for f in flags] == ["bad_range", "bad_range", "uncovered"]
 
 
 def test_overlap_and_name_not_in_text_are_flagged_but_kept():
-    answer = {"scholarships": [
-        {"name": "Sample: River Oaks Scholarship", "start_line": 4, "end_line": 8},
-        {"name": "Sample: Renamed Award", "start_line": 8, "end_line": 9},  # overlaps line 8; name not on the page
-    ]}
+    answer = {
+        "scholarships": [
+            {"name": "Sample: River Oaks Scholarship", "start_line": 4, "end_line": 8},
+            {
+                "name": "Sample: Renamed Award",
+                "start_line": 8,
+                "end_line": 9,
+            },  # overlaps line 8; name not on the page
+        ]
+    }
     records, flags = apply_split(lines(), json.dumps(answer), PAGE)
     assert len(records) == 2  # flag, never fix
     assert "overlap: line 8 is in 'Sample: River Oaks Scholarship' and 'Sample: Renamed Award'" in flags
@@ -167,6 +203,7 @@ def test_compact():
 
 
 # --- the whole source --------------------------------------------------------------
+
 
 def test_scrape_source_asks_once_per_page_and_caches(tmp_path):
     splitter = FakeSplitter()

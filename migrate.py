@@ -55,7 +55,9 @@ def migrate(conn, directory=MIGRATIONS_DIR):
         # One transaction per migration: it is applied and recorded together, or not at all.
         with conn.transaction():
             conn.execute(path.read_text(encoding="utf-8"))
-            conn.execute("INSERT INTO schema_migrations (version, name) VALUES (%s, %s)", (version, path.name))
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name) VALUES (%s, %s)", (version, path.name)
+            )
         done.append(version)
     return done
 

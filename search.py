@@ -78,7 +78,8 @@ WITH checked AS (
             -- student named theirs, it must be one of them.
             WHEN cardinality(s.schools) > 0
                  AND %(school)s::text IS NOT NULL
-                 AND NOT lower(trim(%(school)s::text)) = ANY (SELECT lower(trim(v)) FROM unnest(s.schools) AS v)
+                 AND NOT lower(trim(%(school)s::text))
+                         = ANY (SELECT lower(trim(v)) FROM unnest(s.schools) AS v)
             THEN 'requires school in ' || array_to_string(s.schools, ', ')
 
             -- GPA: if there's a minimum GPA and the student gave theirs,
@@ -164,14 +165,19 @@ WITH checked AS (
 
 # Every scholarship with its reason (NULL = eligible). No vector math here.
 # Used for the "Eligible: X of Y" count and for --show-excluded.
-ELIGIBILITY_SQL = CHECKED_SQL + """
+ELIGIBILITY_SQL = (
+    CHECKED_SQL
+    + """
 SELECT name, reason
 FROM checked
 ORDER BY __TIE__
 """
+)
 
 # The ranked results. A second CTE, "scored", builds on "checked".
-RANKED_SQL = CHECKED_SQL + """
+RANKED_SQL = (
+    CHECKED_SQL
+    + """
 , scored AS (
     SELECT
         *,
@@ -194,6 +200,7 @@ ORDER BY score DESC, __TIE__
 -- Only the top results.
 LIMIT %(top_k)s
 """
+)
 
 
 # What differs between the two tables. Fixed strings only: they are pasted into the
@@ -222,8 +229,12 @@ def build_sql(kind):
     t = TABLES[kind]
 
     def fill(sql):
-        return (sql.replace("__TABLE__", t["table"]).replace("__VISIBLE__", t["visible"])
-                .replace("__TIE__", t["tie"]).replace("__COLUMNS__", t["columns"]))
+        return (
+            sql.replace("__TABLE__", t["table"])
+            .replace("__VISIBLE__", t["visible"])
+            .replace("__TIE__", t["tie"])
+            .replace("__COLUMNS__", t["columns"])
+        )
 
     return fill(ELIGIBILITY_SQL), fill(RANKED_SQL)
 
@@ -328,7 +339,9 @@ def main():
     excluded = [(name, reason) for name, reason in eligibility if reason]
     print(f"Eligible: {len(eligibility) - len(excluded)} of {len(eligibility)}\n")
     for r in results:
-        print(f"{r['score']:.3f}  (match {r['similarity']:.3f} + {r['locality']} {r['boost']:.3f})  {r['name']}")
+        print(
+            f"{r['score']:.3f}  (match {r['similarity']:.3f} + {r['locality']} {r['boost']:.3f})  {r['name']}"
+        )
         for line in describe(r):
             print(f"       {line}")
         for note in r["notes"]:

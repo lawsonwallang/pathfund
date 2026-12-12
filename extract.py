@@ -6,9 +6,11 @@ Usage:
     python extract.py --model gemini-3.5-flash-lite   # a different model from extract_config.json
     python extract.py --sample holdout_15             # the 15-record holdout (only once labeled)
     python extract.py --all --dry-run                 # full run: what would run, and how many days
-    python extract.py --all                           # full run: every open/no-status record, a daily budget at a time
+    python extract.py --all                           # full run: every open/no-status record,
+                                                      #   a daily budget at a time
     python extract.py --batch 5                       # 5 records per request (works with --sample and --all)
-    python extract.py --all --refresh uhd,tsu         # re-run those sources on the current prompt (no v3 reuse)
+    python extract.py --all --refresh uhd,tsu         # re-run those sources on the current prompt
+                                                      #   (no v3 reuse)
 
 A sample run reads the frozen sample data/eval/samples/<sample>.json and writes (all git-ignored, local only):
     data/extracted/<sample>.<model>.<prompt version>.json   the model's answers + validation flags
@@ -37,10 +39,28 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from extraction import CONFIG_PATH, extractor_settings, load_extractor
-from extraction.base import (FIELDS, FIELDS_V3, PREVIOUS_VERSION, PROMPT_VERSION, REQUIREMENT_KEYS, SCHEMA_V3,
-                             DailyQuotaExceeded, ExtractionFailed, record_text)
-from extraction.batch import (BATCH_PROMPT, BATCH_SCHEMA, BatchMismatch, batch_ids, batch_text, batch_version,
-                              make_batches, parse_batch, run_name_version)
+from extraction.base import (
+    FIELDS,
+    FIELDS_V3,
+    PREVIOUS_VERSION,
+    PROMPT_VERSION,
+    REQUIREMENT_KEYS,
+    SCHEMA_V3,
+    DailyQuotaExceeded,
+    ExtractionFailed,
+    record_text,
+)
+from extraction.batch import (
+    BATCH_PROMPT,
+    BATCH_SCHEMA,
+    BatchMismatch,
+    batch_ids,
+    batch_text,
+    batch_version,
+    make_batches,
+    parse_batch,
+    run_name_version,
+)
 from extraction.cache import Cache, cache_key
 from extraction.validate import validate
 from score import find_todo
@@ -110,8 +130,10 @@ def run_extraction(sample, extractor, cache, budget=None, show_cached=True, reus
         if raw is None and budget is not None:
             used = calls_made(extractor, stats) - start_calls
             if used + getattr(extractor, "max_attempts", 1) > budget:
-                print(f"Daily budget reached ({used}/{budget} requests): stopping. "
-                      f"Rerun tomorrow; finished records are cached.")
+                print(
+                    f"Daily budget reached ({used}/{budget} requests): stopping. "
+                    f"Rerun tomorrow; finished records are cached."
+                )
                 stats["stopped_on_budget"] = 1
                 break
         if raw is None or show_cached:
@@ -163,10 +185,18 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
     def result_for(i, key, raw, from_cache, mode="batch"):
         source, record = sample[i]
         text = record_text(record)
-        result = {"key": record_key(source, record), "source": source, "section": record.get("section"),
-                  "name": record.get("name"), "url": record.get("url"), "extractor": extractor.name,
-                  "prompt_version": PROMPT_VERSION if mode == "single_cached" else version,
-                  "cache_key": key, "from_cache": from_cache, "mode": mode}
+        result = {
+            "key": record_key(source, record),
+            "source": source,
+            "section": record.get("section"),
+            "name": record.get("name"),
+            "url": record.get("url"),
+            "extractor": extractor.name,
+            "prompt_version": PROMPT_VERSION if mode == "single_cached" else version,
+            "cache_key": key,
+            "from_cache": from_cache,
+            "mode": mode,
+        }
         data, flags = validate(raw, text)
         result["output"] = data
         if data is None:
@@ -197,14 +227,16 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
     for group in groups:
         used = calls_made(extractor, stats) - start_calls
         if budget is not None and used + attempts > budget:
-            print(f"Daily budget reached ({used}/{budget} requests): stopping. "
-                  f"Rerun tomorrow; finished records are cached.")
+            print(
+                f"Daily budget reached ({used}/{budget} requests): stopping. "
+                f"Rerun tomorrow; finished records are cached."
+            )
             stats["stopped_on_budget"] = 1
             break
         records = [sample[i][1] for i in group]
         ids = batch_ids(len(group))
         print(f"batch of {len(group)} (records {', '.join(str(i + 1) for i in group)} of {len(sample)}):")
-        for rid, i in zip(ids, group):
+        for rid, i in zip(ids, group, strict=True):
             print(f"  {rid} {sample[i][0]}/{sample[i][1].get('section')}: {sample[i][1].get('name')}")
         try:
             raw = extractor.extract(batch_text(records), prompt=BATCH_PROMPT, schema=BATCH_SCHEMA)
@@ -218,7 +250,9 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
             print(f"  batch failed ({error}); falling back to single mode for these {len(group)} records")
             left = None if budget is None else budget - (calls_made(extractor, stats) - start_calls)
             sub_results, sub_stats = run_extraction([sample[i] for i in group], extractor, cache, budget=left)
-            for i, r in zip(group, sub_results):
+            # Shorter on purpose when the fallback stopped on the budget or daily quota: the
+            # records after the stop stay unanswered (None) and are retried on the next run.
+            for i, r in zip(group, sub_results, strict=False):
                 results[i] = {**r, "mode": "single_fallback", "fallback_reason": str(error)}
             stats["fallback_api"] += sub_stats["api"]
             stats["fallback_cached"] += sub_stats["cached"]
@@ -229,7 +263,7 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
                 break
             continue
         stats["batches"] += 1
-        for i, answer in zip(group, answers):
+        for i, answer in zip(group, answers, strict=True):
             key = cache_key(extractor.name, record_text(sample[i][1]), prompt_version=version)
             cache.put(key, answer, extractor.name, prompt_version=version)
             stats["api"] += 1
@@ -237,15 +271,32 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
     return [r for r in results if r is not None], stats
 
 
-def extract_records(sample, extractor, cache, batch=None, budget=None, show_cached=True, reuse_single=False,
-                    reuse_previous=False, refresh=()):
+def extract_records(
+    sample,
+    extractor,
+    cache,
+    batch=None,
+    budget=None,
+    show_cached=True,
+    reuse_single=False,
+    reuse_previous=False,
+    refresh=(),
+):
     """Single mode by default; batch mode when batch (a size >= 2) is given.
     reuse_previous/refresh (v3 reuse) apply to single mode only."""
     if batch:
-        return run_batch_extraction(sample, extractor, cache, batch, budget=budget, show_cached=show_cached,
-                                    reuse_single=reuse_single)
-    return run_extraction(sample, extractor, cache, budget=budget, show_cached=show_cached,
-                          reuse_previous=reuse_previous, refresh=refresh)
+        return run_batch_extraction(
+            sample, extractor, cache, batch, budget=budget, show_cached=show_cached, reuse_single=reuse_single
+        )
+    return run_extraction(
+        sample,
+        extractor,
+        cache,
+        budget=budget,
+        show_cached=show_cached,
+        reuse_previous=reuse_previous,
+        refresh=refresh,
+    )
 
 
 def version_label(batch=None):
@@ -270,7 +321,7 @@ def labels_file(sample, fields=None):
             "model may use: level from community_college / undergraduate / graduate; audience from "
             "current_student / high_school_senior / incoming_freshman / faculty_staff; state as a "
             "two-letter code; deadline as YYYY-MM-DD, only for an application deadline stated with a "
-            "year in the text (null otherwise). Lists are JSON lists, e.g. [\"undergraduate\"]."
+            'year in the text (null otherwise). Lists are JSON lists, e.g. ["undergraduate"].'
         ),
         "records": [
             {
@@ -322,8 +373,10 @@ def holdout_blocked(name, path):
         return None
     left = unlabeled_count(path)
     if left:
-        return (f"{name} is a holdout: the model won't run on it until every label is filled in. "
-                f"{left} record(s) in {path} still contain \"TODO\".")
+        return (
+            f"{name} is a holdout: the model won't run on it until every label is filled in. "
+            f'{left} record(s) in {path} still contain "TODO".'
+        )
     return None
 
 
@@ -335,8 +388,10 @@ def load_sample(sample_name, path=None):
     """The frozen sample as a list of (source, record) pairs, in saved order."""
     path = Path(path) if path else sample_path(sample_name)
     if not path.exists():
-        raise SystemExit(f"No frozen sample at {path}. Samples are not re-drawn from data/scraped/; "
-                         f"restore that file to run {sample_name}.")
+        raise SystemExit(
+            f"No frozen sample at {path}. Samples are not re-drawn from data/scraped/; "
+            f"restore that file to run {sample_name}."
+        )
     data = json.loads(path.read_text(encoding="utf-8"))
     return [(entry["source"], entry["record"]) for entry in data["records"]]
 
@@ -378,8 +433,12 @@ def all_records(data_dir=None):
             continue
         records = json.loads(path.read_text(encoding="utf-8"))["scholarships"]
         reasons = Counter(skip_reason(r) for r in records)
-        counts[source] = {"total": len(records), "ended": reasons["ended"], "empty": reasons["empty"],
-                          "eligible": reasons[None]}
+        counts[source] = {
+            "total": len(records),
+            "ended": reasons["ended"],
+            "empty": reasons["empty"],
+            "eligible": reasons[None],
+        }
         sample.extend((source, r) for r in records if skip_reason(r) is None)
     return sample, counts
 
@@ -441,11 +500,16 @@ def plan_all(sample, extractor_name, cache, batch=None, refresh=()):
         text = record_text(record)
         cached = cache.get(cache_key(extractor_name, text)) is not None
         if batch and not cached:
-            cached = cache.get(cache_key(extractor_name, text, prompt_version=batch_version(batch))) is not None
+            cached = (
+                cache.get(cache_key(extractor_name, text, prompt_version=batch_version(batch))) is not None
+            )
         if cached:
             row["cached"] += 1
-        elif not batch and source not in refresh and cache.get(
-                cache_key(extractor_name, text, PREVIOUS_VERSION, SCHEMA_V3)) is not None:
+        elif (
+            not batch
+            and source not in refresh
+            and cache.get(cache_key(extractor_name, text, PREVIOUS_VERSION, SCHEMA_V3)) is not None
+        ):
             row["reused"] += 1
         else:
             row["to_run"] += 1
@@ -454,28 +518,39 @@ def plan_all(sample, extractor_name, cache, batch=None, refresh=()):
 
 def print_dry_run(counts, plan, budget, left_today, model, batch=None):
     print(f"Dry run: {model}, prompt {version_label(batch)}. No API calls.\n")
-    print(f"  {'source':10} {'total':>6} {'ended':>6} {'empty':>6} {'eligible':>9} {'cached':>7} "
-          f"{PREVIOUS_VERSION + ' reuse':>9} {'to run':>7}")
+    print(
+        f"  {'source':10} {'total':>6} {'ended':>6} {'empty':>6} {'eligible':>9} {'cached':>7} "
+        f"{PREVIOUS_VERSION + ' reuse':>9} {'to run':>7}"
+    )
     totals = Counter()
     for source, c in counts.items():
         p = plan.get(source, {"cached": 0, "reused": 0, "to_run": 0})
         mark = "*" if source in HOUSTON_FIRST else " "
-        print(f"{mark} {source:10} {c['total']:6} {c['ended']:6} {c['empty']:6} {c['eligible']:9} "
-              f"{p['cached']:7} {p['reused']:9} {p['to_run']:7}")
+        print(
+            f"{mark} {source:10} {c['total']:6} {c['ended']:6} {c['empty']:6} {c['eligible']:9} "
+            f"{p['cached']:7} {p['reused']:9} {p['to_run']:7}"
+        )
         totals.update({**c, **p})
-    print(f"  {'TOTAL':10} {totals['total']:6} {totals['ended']:6} {totals['empty']:6} {totals['eligible']:9} "
-          f"{totals['cached']:7} {totals['reused']:9} {totals['to_run']:7}")
-    print(f"  cached = {PROMPT_VERSION} answer; {PREVIOUS_VERSION} reuse = an earlier {PREVIOUS_VERSION} answer "
-          f"is used as is (no deadline field); --refresh SOURCES re-runs those on {PROMPT_VERSION}")
+    print(
+        f"  {'TOTAL':10} {totals['total']:6} {totals['ended']:6} {totals['empty']:6} {totals['eligible']:9} "
+        f"{totals['cached']:7} {totals['reused']:9} {totals['to_run']:7}"
+    )
+    print(
+        f"  cached = {PROMPT_VERSION} answer; "
+        f"{PREVIOUS_VERSION} reuse = an earlier {PREVIOUS_VERSION} answer is used as is (no deadline field); "
+        f"--refresh SOURCES re-runs those on {PROMPT_VERSION}"
+    )
     to_run = [p["to_run"] for p in plan.values()]
     houston = [plan[s]["to_run"] for s in HOUSTON_FIRST if s in plan]
-    print(f"  * Houston-area, run first\n")
+    print("  * Houston-area, run first\n")
     print(f"Daily budget: {budget} requests ({left_today} left today).")
     per = f"1 request per up to {batch} same-source records" if batch else "1 request per record"
     print(f"Requests needed: {requests_for(to_run, batch)} ({per}).")
-    print(f"Estimated days: {days_needed(requests_for(to_run, batch), left_today, budget)} for everything; "
-          f"Houston-area done in {days_needed(requests_for(houston, batch), left_today, budget)} "
-          f"({per}; retries and failed batches would add a little).")
+    print(
+        f"Estimated days: {days_needed(requests_for(to_run, batch), left_today, budget)} for everything; "
+        f"Houston-area done in {days_needed(requests_for(houston, batch), left_today, budget)} "
+        f"({per}; retries and failed batches would add a little)."
+    )
 
 
 def print_all_summary(results, counts, stats, used, budget, left_after, out_path, batch=None):
@@ -493,20 +568,37 @@ def print_all_summary(results, counts, stats, used, budget, left_after, out_path
         row = by_source.get(source, Counter())
         remaining = c["eligible"] - row["done"]
         remaining_by_source.append(remaining)
-        print(f"  {source:10} {c['eligible']:9} {row['done']:6} {row['failed']:7} {row['flagged']:8} {remaining:10}")
+        print(
+            f"  {source:10} {c['eligible']:9} {row['done']:6} {row['failed']:7} "
+            f"{row['flagged']:8} {remaining:10}"
+        )
         totals.update({"eligible": c["eligible"], "remaining": remaining, **row})
-    print(f"  {'TOTAL':10} {totals['eligible']:9} {totals['done']:6} {totals['failed']:7} "
-          f"{totals['flagged']:8} {totals['remaining']:10}")
-    reason = ("daily budget reached" if stats["stopped_on_budget"] else
-              "daily quota error from Google" if stats["stopped_on_daily_quota"] else "finished")
-    print(f"  this run: {used} API requests ({stats['api']} records answered, {stats['cached']} from cache, "
-          f"{stats['reused_previous']} of them {PREVIOUS_VERSION} answers reused); stopped: {reason}")
+    print(
+        f"  {'TOTAL':10} {totals['eligible']:9} {totals['done']:6} {totals['failed']:7} "
+        f"{totals['flagged']:8} {totals['remaining']:10}"
+    )
+    reason = (
+        "daily budget reached"
+        if stats["stopped_on_budget"]
+        else "daily quota error from Google"
+        if stats["stopped_on_daily_quota"]
+        else "finished"
+    )
+    print(
+        f"  this run: {used} API requests ({stats['api']} records answered, {stats['cached']} from cache, "
+        f"{stats['reused_previous']} of them {PREVIOUS_VERSION} answers reused); stopped: {reason}"
+    )
     if batch:
-        print(f"  batches: {stats['batches']} ok, {stats['batches_failed']} fell back to single mode "
-              f"({stats['fallback_api']} records answered by single calls, {stats['fallback_cached']} from cache); "
-              f"{stats['single_cached']} reused single-mode answers")
-    print(f"  today: {budget - left_after}/{budget} requests used; estimated days left: "
-          f"{days_needed(requests_for(remaining_by_source, batch), left_after, budget)}")
+        print(
+            f"  batches: {stats['batches']} ok, {stats['batches_failed']} fell back to single mode "
+            f"({stats['fallback_api']} records answered by single calls, "
+            f"{stats['fallback_cached']} from cache); "
+            f"{stats['single_cached']} reused single-mode answers"
+        )
+    print(
+        f"  today: {budget - left_after}/{budget} requests used; estimated days left: "
+        f"{days_needed(requests_for(remaining_by_source, batch), left_after, budget)}"
+    )
 
 
 def run_all(args, cache=None, ledger=None, config_path=CONFIG_PATH):
@@ -524,8 +616,9 @@ def run_all(args, cache=None, ledger=None, config_path=CONFIG_PATH):
     sample, counts = all_records()
     unknown = refresh - set(counts)
     if unknown:
-        raise SystemExit(f"--refresh: no scraped records for {', '.join(sorted(unknown))} "
-                         f"(sources: {', '.join(counts)})")
+        raise SystemExit(
+            f"--refresh: no scraped records for {', '.join(sorted(unknown))} (sources: {', '.join(counts)})"
+        )
     if args.limit:
         sample = sample[: args.limit]
     if args.dry_run:
@@ -539,32 +632,57 @@ def run_all(args, cache=None, ledger=None, config_path=CONFIG_PATH):
     try:
         # Nothing already paid for is paid for again: reuse_single (batch mode) takes single-mode
         # answers, reuse_previous (single mode) takes v3 answers, except for --refresh sources.
-        results, stats = extract_records(sample, extractor, cache, batch, budget=left_today, show_cached=False,
-                                         reuse_single=True, reuse_previous=True, refresh=refresh)
+        results, stats = extract_records(
+            sample,
+            extractor,
+            cache,
+            batch,
+            budget=left_today,
+            show_cached=False,
+            reuse_single=True,
+            reuse_previous=True,
+            refresh=refresh,
+        )
     finally:
         used = calls_made(extractor, Counter()) - before
         ledger.add(used)  # record what was spent even if the run crashed
 
     out_path = output_path(extractor.model, prompt_version=version_label(batch), sample_name=ALL_NAME)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out = {"extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-           "extractor": extractor.name, "prompt_version": version_label(batch), "records": results}
+    out = {
+        "extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "extractor": extractor.name,
+        "prompt_version": version_label(batch),
+        "records": results,
+    }
     out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     print_all_summary(results, counts, stats, used, budget, max(0, left_today - used), out_path, batch)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--limit", type=int, help="only extract the first N records of the sample")
     parser.add_argument("--model", help="model to use instead of the default in extract_config.json")
     parser.add_argument("--sample", choices=SAMPLES, help=f"which named sample (default {DEFAULT_SAMPLE})")
     parser.add_argument("--all", action="store_true", help="extract every open or no-status scraped record")
-    parser.add_argument("--dry-run", action="store_true", help="with --all: show what would run, call nothing")
-    parser.add_argument("--batch", type=int, metavar="N",
-                        help="send N records per request (N >= 2); failed batches fall back to single mode")
-    parser.add_argument("--refresh", type=lambda s: [x.strip() for x in s.split(",") if x.strip()],
-                        metavar="SOURCES", help=f"with --all: re-run these sources (e.g. uhd,tsu) on "
-                        f"{PROMPT_VERSION} instead of reusing their {PREVIOUS_VERSION} answers")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="with --all: show what would run, call nothing"
+    )
+    parser.add_argument(
+        "--batch",
+        type=int,
+        metavar="N",
+        help="send N records per request (N >= 2); failed batches fall back to single mode",
+    )
+    parser.add_argument(
+        "--refresh",
+        type=lambda s: [x.strip() for x in s.split(",") if x.strip()],
+        metavar="SOURCES",
+        help=f"with --all: re-run these sources (e.g. uhd,tsu) on "
+        f"{PROMPT_VERSION} instead of reusing their {PREVIOUS_VERSION} answers",
+    )
     args = parser.parse_args()
     if args.refresh and not args.all:
         parser.error("--refresh only works with --all")
@@ -594,17 +712,26 @@ def main():
 
     out_path = output_path(extractor.model, prompt_version=version_label(args.batch), sample_name=args.sample)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out = {"extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-           "extractor": extractor.name, "prompt_version": version_label(args.batch), "records": results}
+    out = {
+        "extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "extractor": extractor.name,
+        "prompt_version": version_label(args.batch),
+        "records": results,
+    }
     out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
 
     flagged = [r for r in results if r["flags"]]
     flag_kinds = Counter(f.split(":")[0] for r in results for f in r["flags"])
     print(f"\n{extractor.name}: {len(results)}/{len(todo)} records -> {out_path}")
-    print(f"  API calls:   {getattr(extractor, 'api_calls', stats['api'])} (records answered by API: {stats['api']})")
+    print(
+        f"  API calls:   {getattr(extractor, 'api_calls', stats['api'])} "
+        f"(records answered by API: {stats['api']})"
+    )
     if args.batch:
-        print(f"  batches:     {stats['batches']} ok, {stats['batches_failed']} fell back to single mode "
-              f"({stats['fallback_api']} records by single calls, {stats['fallback_cached']} from single cache)")
+        print(
+            f"  batches:     {stats['batches']} ok, {stats['batches_failed']} fell back to single mode "
+            f"({stats['fallback_api']} records by single calls, {stats['fallback_cached']} from single cache)"
+        )
     print(f"  cache hits:  {stats['cached']}")
     print(f"  failed:      {stats['failed']}")
     print(f"  flagged:     {len(flagged)}" + (f"  by field: {dict(flag_kinds)}" if flag_kinds else ""))

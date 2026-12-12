@@ -6,6 +6,7 @@ list means the answer passed every check (not that it is correct; accuracy is
 measured against your hand labels).
 """
 
+import contextlib
 import json
 import re
 from datetime import date
@@ -20,10 +21,8 @@ def numbers_in(text):
     """Every number written in the text, commas removed: "$1,500.00 and 2.8" -> {1500.0, 2.8}."""
     found = set()
     for match in NUMBER_RE.findall(text):
-        try:
+        with contextlib.suppress(ValueError):
             found.add(float(match.replace(",", "")))
-        except ValueError:
-            pass
     return found
 
 
@@ -74,17 +73,37 @@ NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b")
 ISO_IN_TEXT_RE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 # A month name with a two-digit year: "October 1, '26", "Oct. 1 26". (With a four-digit
 # year the year/day number check below already passes.)
-MONTHS = {m: i for i, names in enumerate(
-    [("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"), ("may",), ("jun", "june"),
-     ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"),
-     ("nov", "november"), ("dec", "december")], 1) for m in names}
+MONTHS = {
+    m: i
+    for i, names in enumerate(
+        [
+            ("jan", "january"),
+            ("feb", "february"),
+            ("mar", "march"),
+            ("apr", "april"),
+            ("may",),
+            ("jun", "june"),
+            ("jul", "july"),
+            ("aug", "august"),
+            ("sep", "sept", "september"),
+            ("oct", "october"),
+            ("nov", "november"),
+            ("dec", "december"),
+        ],
+        1,
+    )
+    for m in names
+}
 MONTH_NAME_SHORT_YEAR_RE = re.compile(
-    r"\b(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+'?(\d{2})\b",
-    re.IGNORECASE)
+    r"\b("
+    + "|".join(sorted(MONTHS, key=len, reverse=True))
+    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+'?(\d{2})\b",
+    re.IGNORECASE,
+)
 
 
 def _full_year(text):
-    """"26" -> 2026; four digits stay as they are."""
+    """ "26" -> 2026; four digits stay as they are."""
     return int(text) + 2000 if len(text) == 2 else int(text)
 
 
@@ -131,8 +150,11 @@ def check_deadline(data, text_numbers, flags, text=""):
     except ValueError:
         flags.append(f"deadline: expected a YYYY-MM-DD date, got {deadline!r}")
         return
-    missing = [part for part, value in (("year", parsed.year), ("day", parsed.day))
-               if float(value) not in text_numbers]
+    missing = [
+        part
+        for part, value in (("year", parsed.year), ("day", parsed.day))
+        if float(value) not in text_numbers
+    ]
     if missing and parsed not in dates_in(text):
         flags.append(f"deadline: {deadline} {' and '.join(missing)} not found in text")
 
@@ -144,7 +166,7 @@ def validate(raw, source_text, fields=FIELDS):
     flags = []
     try:
         data = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         return None, ["not valid JSON"]
     if not isinstance(data, dict):
         return None, ["answer is not a JSON object"]

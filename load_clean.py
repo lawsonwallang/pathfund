@@ -34,9 +34,30 @@ LIST_FIELDS = ["level", "majors", "schools", "audience"]
 TEXT_FIELDS = ["state", "county", "city"]
 REQUIREMENT_KEYS = ["first_gen", "gender", "other"]  # citizenship has its own column
 
-COLUMNS = ["key", "source", "name", "url", "apply_url", "description", "amount", "amount_text",
-           "deadline", "deadline_source", "level", "majors", "schools", "schools_source", "audience", "min_gpa",
-           "citizenship", "state", "county", "city", "requirements", "flags"]
+COLUMNS = [
+    "key",
+    "source",
+    "name",
+    "url",
+    "apply_url",
+    "description",
+    "amount",
+    "amount_text",
+    "deadline",
+    "deadline_source",
+    "level",
+    "majors",
+    "schools",
+    "schools_source",
+    "audience",
+    "min_gpa",
+    "citizenship",
+    "state",
+    "county",
+    "city",
+    "requirements",
+    "flags",
+]
 
 
 def _is_str_list(value):
@@ -68,7 +89,7 @@ def record_to_row(record):
         "apply_url": (record.get("extra_fields") or {}).get("apply_url"),
         "description": record.get("description") or "",
         "amount_text": record.get("amount_text"),
-        "deadline": record.get("deadline"),             # resolved by validation (ISO or None)
+        "deadline": record.get("deadline"),  # resolved by validation (ISO or None)
         "deadline_source": record.get("deadline_source"),
         "schools_source": record.get("schools_source"),  # text / source (inferred) / None
         "flags": flags,
@@ -90,12 +111,15 @@ def record_to_row(record):
         value = elig.get(field)
         row[field] = value if isinstance(value, str) and value.strip() and usable(field) else None
     citizenship = reqs.get("citizenship")
-    row["citizenship"] = (citizenship if isinstance(citizenship, str) and usable("requirements.citizenship")
-                          else None)
+    row["citizenship"] = (
+        citizenship if isinstance(citizenship, str) and usable("requirements.citizenship") else None
+    )
     # Only stated, unflagged requirements: a null would show as "requires gender = null".
-    row["requirements"] = {k: reqs[k] for k in REQUIREMENT_KEYS
-                           if reqs.get(k) not in (None, [], "") and usable(f"requirements.{k}")
-                           and usable("requirements")}
+    row["requirements"] = {
+        k: reqs[k]
+        for k in REQUIREMENT_KEYS
+        if reqs.get(k) not in (None, [], "") and usable(f"requirements.{k}") and usable("requirements")
+    }
     return row
 
 
@@ -112,15 +136,24 @@ def embedding_text(row):
 def content_hash(row):
     """Changes when anything stored or embedded would change, including the model
     and the embedding text recipe, so an unchanged hash means nothing to do."""
-    payload = json.dumps({"row": row, "model": MODEL_NAME, "embed_text": EMBED_TEXT_VERSION},
-                         sort_keys=True, ensure_ascii=False, default=str)
+    payload = json.dumps(
+        {"row": row, "model": MODEL_NAME, "embed_text": EMBED_TEXT_VERSION},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 # Casts tell Postgres each value's type explicitly (ISO text -> date, lists -> text[],
 # JSON text -> jsonb), as load_scholarships.py does for the sample table.
-CASTS = {"deadline": "::date", "amount": "::float8", "min_gpa": "::float8", "requirements": "::jsonb",
-         **{f: "::text[]" for f in LIST_FIELDS + ["flags"]}}
+CASTS = {
+    "deadline": "::date",
+    "amount": "::float8",
+    "min_gpa": "::float8",
+    "requirements": "::jsonb",
+    **{f: "::text[]" for f in LIST_FIELDS + ["flags"]},
+}
 
 # Insert, or update a row whose content changed. EXCLUDED is the row we tried to insert.
 UPSERT_SQL = f"""
@@ -139,8 +172,12 @@ ON CONFLICT (key) DO UPDATE SET
 
 def to_params(row, vector, digest):
     """Row values in the form psycopg needs: JSON as text, the vector as pgvector text."""
-    return {**row, "requirements": json.dumps(row["requirements"], ensure_ascii=False),
-            "embedding": to_vector_literal(vector), "content_hash": digest}
+    return {
+        **row,
+        "requirements": json.dumps(row["requirements"], ensure_ascii=False),
+        "embedding": to_vector_literal(vector),
+        "content_hash": digest,
+    }
 
 
 def load(conn, records, embed_texts):
@@ -152,8 +189,10 @@ def load(conn, records, embed_texts):
     if repeated:
         raise SystemExit(f"Clean file has repeated keys (dedupe should prevent this): {repeated[:5]}")
 
-    existing = {key: (digest, active) for key, digest, active in
-                conn.execute("SELECT key, content_hash, active FROM scholarships")}
+    existing = {
+        key: (digest, active)
+        for key, digest, active in conn.execute("SELECT key, content_hash, active FROM scholarships")
+    }
     digests = {r["key"]: content_hash(r) for r in rows}
     changed = [r for r in rows if existing.get(r["key"], (None,))[0] != digests[r["key"]]]
     vectors = embed_texts([embedding_text(r) for r in changed]) if changed else []
@@ -161,18 +200,25 @@ def load(conn, records, embed_texts):
     stats = Counter()
     with conn.transaction():
         with conn.cursor() as cur:
-            cur.executemany(UPSERT_SQL, [to_params(r, v, digests[r["key"]]) for r, v in zip(changed, vectors)])
+            cur.executemany(
+                UPSERT_SQL,
+                [to_params(r, v, digests[r["key"]]) for r, v in zip(changed, vectors, strict=True)],
+            )
         for r in changed:
             stats["updated" if r["key"] in existing else "inserted"] += 1
         stats["unchanged"] = len(rows) - len(changed)
         stats["reactivated"] = sum(1 for k in keys if k in existing and not existing[k][1])
         # Everything in the file was seen now, and is active.
-        conn.execute("UPDATE scholarships SET last_seen_at = now(), active = true WHERE key = ANY(%s)", (keys,))
+        conn.execute(
+            "UPDATE scholarships SET last_seen_at = now(), active = true WHERE key = ANY(%s)", (keys,)
+        )
         # Active rows that vanished from the file: kept, but hidden from search.
         stats["deactivated"] = conn.execute(
-            "UPDATE scholarships SET active = false WHERE active AND NOT (key = ANY(%s))", (keys,)).rowcount
-    totals = conn.execute("SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE NOT active) "
-                          "FROM scholarships").fetchone()
+            "UPDATE scholarships SET active = false WHERE active AND NOT (key = ANY(%s))", (keys,)
+        ).rowcount
+    totals = conn.execute(
+        "SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE NOT active) FROM scholarships"
+    ).fetchone()
     stats["active_total"], stats["inactive_total"] = totals
     return stats
 
@@ -189,12 +235,16 @@ def read_clean(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--clean", default=CLEAN_PATH, help="clean file from validate_clean.py")
     args = parser.parse_args()
     data = read_clean(args.clean)
-    print(f"Clean file: {args.clean} ({len(data['records'])} records, run date {data.get('run_date')}, "
-          f"from {data.get('input')})")
+    print(
+        f"Clean file: {args.clean} ({len(data['records'])} records, run date {data.get('run_date')}, "
+        f"from {data.get('input')})"
+    )
 
     model = None
 
@@ -202,6 +252,7 @@ def main():
         nonlocal model
         if model is None:
             from fastembed import TextEmbedding  # loaded only when something needs embedding
+
             model = TextEmbedding(MODEL_NAME)
         print(f"Embedding {len(texts)} records...")
         return embed(model, texts)
@@ -211,8 +262,10 @@ def main():
         if applied:
             print(f"Applied migrations: {', '.join(applied)}")
         stats = load(conn, data["records"], embed_texts)
-    print(f"inserted {stats['inserted']}, updated {stats['updated']}, unchanged {stats['unchanged']}, "
-          f"reactivated {stats['reactivated']}, deactivated {stats['deactivated']}")
+    print(
+        f"inserted {stats['inserted']}, updated {stats['updated']}, unchanged {stats['unchanged']}, "
+        f"reactivated {stats['reactivated']}, deactivated {stats['deactivated']}"
+    )
     print(f"table now: {stats['active_total']} active, {stats['inactive_total']} inactive")
 
 

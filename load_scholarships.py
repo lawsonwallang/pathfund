@@ -10,11 +10,20 @@ the JSON file, and if anything fails partway through the old data stays put.
 """
 
 import json
+
 import psycopg
 from fastembed import TextEmbedding
 
 from migrate import migrate
-from search import DATA_PATH, DATABASE_URL, MODEL_NAME, embed, load_json, scholarship_to_text, to_vector_literal
+from search import (
+    DATA_PATH,
+    DATABASE_URL,
+    MODEL_NAME,
+    embed,
+    load_json,
+    scholarship_to_text,
+    to_vector_literal,
+)
 
 # Pathfund is for college students. "undergraduate" means a four-year school.
 ALLOWED_LEVELS = {"community_college", "undergraduate", "graduate"}
@@ -36,7 +45,9 @@ def check_levels(scholarships):
     for s in scholarships:
         unknown = set(s.get("level") or []) - ALLOWED_LEVELS
         if unknown:
-            raise SystemExit(f"Scholarship {s['id']}: unknown level {sorted(unknown)}; allowed: {sorted(ALLOWED_LEVELS)}")
+            raise SystemExit(
+                f"Scholarship {s['id']}: unknown level {sorted(unknown)}; allowed: {sorted(ALLOWED_LEVELS)}"
+            )
 
 
 def main():
@@ -64,7 +75,7 @@ def main():
             "requirements": json.dumps(s.get("requirements") or {}),
             "embedding": to_vector_literal(vector),
         }
-        for s, vector in zip(scholarships, vectors)
+        for s, vector in zip(scholarships, vectors, strict=True)
     ]
 
     # Leaving the transaction block commits everything at once; an error rolls it all back.

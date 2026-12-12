@@ -37,6 +37,7 @@ def site_pages():
 
 # --- listing -------------------------------------------------------------------
 
+
 def test_listing_reads_cards_only_not_the_faq():
     rows = parse_listing(fixture("tmcf_listing.html"), LISTING)
     assert [r["name"] for r in rows] == [
@@ -48,6 +49,7 @@ def test_listing_reads_cards_only_not_the_faq():
 
 
 # --- detail page ---------------------------------------------------------------
+
 
 def test_detail_name_description_and_apply_url():
     detail = parse_detail(fixture("tmcf_detail.html"), HBCU)
@@ -77,6 +79,7 @@ def test_detail_without_primary_gives_nothing():
 
 # --- closing date and status -----------------------------------------------------
 
+
 def test_parse_closes():
     assert parse_closes("opens August 3, 2026 , and closes January 8, 2027, at 11:59 p.m.") == "2027-01-08"
     assert parse_closes("Closes on Feb. 1, 2027") == "2027-02-01"
@@ -100,6 +103,7 @@ def test_scrape_marks_past_closing_date_as_ended():
 
 
 # --- the whole site ----------------------------------------------------------------
+
 
 def test_scrape_site_merges_listing_and_detail():
     hbcu = scrape_site(FakeFetcher(site_pages()), LISTING, today=BEFORE_CLOSE)[1]

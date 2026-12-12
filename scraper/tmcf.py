@@ -121,19 +121,23 @@ def scrape_site(fetcher, start_url, limit=None, today=None):
         deadline_text = detail.get("deadline_text")
         deadline = parse_closes(deadline_text)
         status = listing_status(deadline, today)
-        scholarships.append({
-            "name": detail.get("name") or row["name"],
-            "url": row["url"],
-            "section": "main",
-            "amount": None,  # no amount field; "up to $15,000" stays in the description
-            "amount_text": None,
-            "deadline": deadline,
-            "deadline_text": deadline_text,
-            "description": detail.get("description"),
-            "summary": None,
-            "listing_status": status,
-            "listing_status_text": OPEN_PAGE_NOTE if status == "open" else f"{OPEN_PAGE_NOTE}; closed {deadline}",
-            "extra_fields": {"apply_url": detail["apply_url"]} if detail.get("apply_url") else {},
-            "detail_fetched": bool(page),
-        })
+        scholarships.append(
+            {
+                "name": detail.get("name") or row["name"],
+                "url": row["url"],
+                "section": "main",
+                "amount": None,  # no amount field; "up to $15,000" stays in the description
+                "amount_text": None,
+                "deadline": deadline,
+                "deadline_text": deadline_text,
+                "description": detail.get("description"),
+                "summary": None,
+                "listing_status": status,
+                "listing_status_text": OPEN_PAGE_NOTE
+                if status == "open"
+                else f"{OPEN_PAGE_NOTE}; closed {deadline}",
+                "extra_fields": {"apply_url": detail["apply_url"]} if detail.get("apply_url") else {},
+                "detail_fetched": bool(page),
+            }
+        )
     return scholarships

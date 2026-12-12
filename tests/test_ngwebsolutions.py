@@ -93,7 +93,8 @@ def test_apply_url_keeps_the_sso_link_without_following_it():
 
 def test_apply_url_makes_relative_links_absolute():
     assert parsed()[2]["extra_fields"]["apply_url"] == (
-        "https://sample.scholarships.ngwebsolutions.com/ScholarX_StudentLanding.aspx")
+        "https://sample.scholarships.ngwebsolutions.com/ScholarX_StudentLanding.aspx"
+    )
 
 
 def test_no_apply_url_from_broken_or_mailto_links():
@@ -124,7 +125,10 @@ def test_scrape_site_fetches_one_page_only():
 
 def test_scrape_site_limit():
     scholarships = scrape_site(FakeFetcher({SEARCH: fixture("ngwebsolutions_search.html")}), SEARCH, limit=2)
-    assert [s["name"] for s in scholarships] == ["Sample: Marching Band Award", "Sample: First-Gen Gator Scholarship"]
+    assert [s["name"] for s in scholarships] == [
+        "Sample: Marching Band Award",
+        "Sample: First-Gen Gator Scholarship",
+    ]
 
 
 def test_scrape_site_failed_page_gives_nothing():

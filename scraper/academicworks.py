@@ -69,22 +69,26 @@ def parse_listing(html, page_url):
         # <span>Deadline</span><span>04/01/2027</span> for open ones. The " "
         # separator keeps the two spans from running together.
         status_text = clean(cells[-1].get_text(" ")) if len(cells) >= 2 else ""
-        rows.append({
-            "name": clean(link.get_text()),
-            "url": urljoin(page_url, link["href"]),
-            "amount_text": clean(cells[0].get_text()) if cells else None,
-            "summary": clean(summary.get_text()) if summary else None,
-            "listing_status": parse_status(status_text),
-            "listing_status_text": status_text or None,
-        })
+        rows.append(
+            {
+                "name": clean(link.get_text()),
+                "url": urljoin(page_url, link["href"]),
+                "amount_text": clean(cells[0].get_text()) if cells else None,
+                "summary": clean(summary.get_text()) if summary else None,
+                "listing_status": parse_status(status_text),
+                "listing_status_text": status_text or None,
+            }
+        )
 
     # On the last page the Next link is still there (pointing at a page that
     # doesn't exist) but marked disabled, so check for that, not just the link.
     next_link = soup.select_one('a[rel="next"]')
-    if (next_link is None
-            or not next_link.get("href")
-            or "disabled" in (next_link.get("class") or [])
-            or next_link.get("aria-disabled") == "true"):
+    if (
+        next_link is None
+        or not next_link.get("href")
+        or "disabled" in (next_link.get("class") or [])
+        or next_link.get("aria-disabled") == "true"
+    ):
         next_url = None
     else:
         next_url = urljoin(page_url, next_link["href"])
@@ -205,19 +209,21 @@ def scrape_site(fetcher, start_url, limit=None):
         # Prefer the full opportunity page; fall back to what the listing showed.
         amount_text = detail.get("amount_text") or row["amount_text"]
         deadline_text = detail.get("deadline_text")
-        scholarships.append({
-            "name": detail.get("name") or row["name"],
-            "url": row["url"],
-            "section": row["section"],  # main, flexible or external
-            "amount": parse_amount(amount_text),
-            "amount_text": amount_text,
-            "deadline": parse_deadline(deadline_text),
-            "deadline_text": deadline_text,
-            "description": detail.get("description"),
-            "summary": row["summary"],
-            "listing_status": row["listing_status"],
-            "listing_status_text": row["listing_status_text"],
-            "extra_fields": detail.get("extra_fields", {}),
-            "detail_fetched": bool(html),
-        })
+        scholarships.append(
+            {
+                "name": detail.get("name") or row["name"],
+                "url": row["url"],
+                "section": row["section"],  # main, flexible or external
+                "amount": parse_amount(amount_text),
+                "amount_text": amount_text,
+                "deadline": parse_deadline(deadline_text),
+                "deadline_text": deadline_text,
+                "description": detail.get("description"),
+                "summary": row["summary"],
+                "listing_status": row["listing_status"],
+                "listing_status_text": row["listing_status_text"],
+                "extra_fields": detail.get("extra_fields", {}),
+                "detail_fetched": bool(html),
+            }
+        )
     return scholarships

@@ -14,13 +14,13 @@ from validation.normalize import TMCF_MEMBER_SCHOOLS, UH_SYSTEM
 
 # Reasons, in the order they are checked (the first that applies is the reason).
 REASONS = [
-    "no_scraped_record",       # an extracted record whose scraped record is gone
-    "extraction_failed",       # no answer from the model
-    "ended",                   # the listing itself says ended
-    "not_current_students",    # only for high school seniors / incoming freshmen, or for faculty/staff
+    "no_scraped_record",  # an extracted record whose scraped record is gone
+    "extraction_failed",  # no answer from the model
+    "ended",  # the listing itself says ended
+    "not_current_students",  # only for high school seniors / incoming freshmen, or for faculty/staff
     "community_college_only",  # Pathfund focuses on university students
     "deadline_passed",
-    "duplicate",               # set by dedupe, not by drop_reason
+    "duplicate",  # set by dedupe, not by drop_reason
 ]
 
 NOT_YET_ENROLLED = {"high_school_senior", "incoming_freshman"}
@@ -205,8 +205,14 @@ def completeness(record):
 
 def _pick(records, source_rank):
     """The record to keep: most complete, then longer description, then source order."""
-    return max(records, key=lambda r: (completeness(r), len(r.get("description") or ""),
-                                       -source_rank.get(r["source"], len(source_rank))))
+    return max(
+        records,
+        key=lambda r: (
+            completeness(r),
+            len(r.get("description") or ""),
+            -source_rank.get(r["source"], len(source_rank)),
+        ),
+    )
 
 
 def _merge(group, source_rank, scope, dropped):
@@ -215,7 +221,9 @@ def _merge(group, source_rank, scope, dropped):
         if loser is winner:
             continue
         winner.setdefault("duplicates_dropped", []).append(loser["key"])
-        dropped.append({**loser, "reason": "duplicate", "duplicate_of": winner["key"], "duplicate_scope": scope})
+        dropped.append(
+            {**loser, "reason": "duplicate", "duplicate_of": winner["key"], "duplicate_scope": scope}
+        )
     return winner
 
 
@@ -233,8 +241,9 @@ def dedupe(records, source_order):
     by_name = defaultdict(list)
     for r in records:
         by_name[(r["source"], name_key(r["name"]))].append(r)
-    survivors = [_merge(g, source_rank, "within_source", dropped) if len(g) > 1 else g[0]
-                 for g in by_name.values()]
+    survivors = [
+        _merge(g, source_rank, "within_source", dropped) if len(g) > 1 else g[0] for g in by_name.values()
+    ]
 
     by_cross = defaultdict(list)
     for r in survivors:

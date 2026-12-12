@@ -1,4 +1,4 @@
-# Runs the test suite on every push and pull request.
+# Runs the test suite and the ruff lint/format check on every push and pull request.
 # Tests must never need the network, Postgres, or .env (see tests/conftest.py).
 name: tests
 
@@ -20,3 +20,17 @@ jobs:
           cache: pip                   # reuse downloaded packages between runs
       - run: pip install -r requirements.txt
       - run: pytest
+
+  # Lint and format check: fails on any ruff error or any file `ruff format` would change.
+  # A separate job, so lint failures show apart from test failures and don't wait for
+  # the heavy dependencies. Installs only the ruff version pinned in requirements.txt.
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install "$(grep '^ruff==' requirements.txt)"
+      - run: ruff check --output-format=github .   # errors show as annotations on the PR
+      - run: ruff format --check .

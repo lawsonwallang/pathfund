@@ -16,7 +16,10 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 
-USER_AGENT = "PathfundBot/0.1 (+https://github.com/lawsonwallang/pathfund; scholarship search for Texas college students)"
+USER_AGENT = (
+    "PathfundBot/0.1 (+https://github.com/lawsonwallang/pathfund; "
+    "scholarship search for Texas college students)"
+)
 DEFAULT_CACHE_DIR = Path(__file__).parent.parent / "data" / "raw"
 TIMEOUT_SECONDS = 30
 
@@ -27,9 +30,9 @@ class Fetcher:
         self.delay = delay
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
-        self.robots = {}            # host -> RobotFileParser, downloaded once per run
+        self.robots = {}  # host -> RobotFileParser, downloaded once per run
         self.last_request_at = 0.0  # when we last hit the network (time.monotonic())
-        self.network_requests = 0   # counted so the summary can show cache vs network
+        self.network_requests = 0  # counted so the summary can show cache vs network
 
     def get(self, url):
         """Return the page's HTML, or None if it was skipped or failed."""
@@ -68,9 +71,9 @@ class Fetcher:
             parser = RobotFileParser()
             response = self.request(f"{parts.scheme}://{host}/robots.txt", parser)
             if response is None or response.status_code in (401, 403):
-                parser.disallow_all = True   # can't tell what's allowed: stay out
+                parser.disallow_all = True  # can't tell what's allowed: stay out
             elif response.status_code >= 400:
-                parser.allow_all = True      # no robots.txt means no rules
+                parser.allow_all = True  # no robots.txt means no rules
             else:
                 parser.parse(response.text.splitlines())
             self.robots[host] = parser

@@ -6,3 +6,4 @@ beautifulsoup4
 pytest
 google-genai
 python-dotenv
+ruff==0.17.7

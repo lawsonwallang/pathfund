@@ -30,8 +30,10 @@ def main():
     parser = argparse.ArgumentParser(description="Scrape one scholarship source.")
     parser.add_argument("source_id", help="an id from data/sources.json, e.g. uhf")
     parser.add_argument("--limit", type=int, help="only the first N scholarships")
-    parser.add_argument("--model", help="for 'pages' sources: the model that splits each page "
-                                        "(default: gemini-3.5-flash-lite)")
+    parser.add_argument(
+        "--model",
+        help="for 'pages' sources: the model that splits each page (default: gemini-3.5-flash-lite)",
+    )
     args = parser.parse_args()
 
     sources = {s["id"]: s for s in json.loads(SOURCES_PATH.read_text())}
@@ -49,6 +51,7 @@ def main():
         from extraction import load_extractor
         from extraction.cache import Cache
         from scraper.split_prompt import SPLIT_MODEL, SPLIT_PROMPT, SPLIT_SCHEMA
+
         splitter = load_extractor(args.model or SPLIT_MODEL, prompt=SPLIT_PROMPT, schema=SPLIT_SCHEMA)
         scholarships = pages.scrape_source(fetcher, source, splitter, Cache(), limit=args.limit)
     else:
@@ -56,11 +59,17 @@ def main():
 
     SCRAPED_DIR.mkdir(parents=True, exist_ok=True)
     out_path = SCRAPED_DIR / f"{source['id']}.json"
-    out_path.write_text(json.dumps({
-        "source": source,
-        "scraped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "scholarships": scholarships,
-    }, indent=2, ensure_ascii=False))
+    out_path.write_text(
+        json.dumps(
+            {
+                "source": source,
+                "scraped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "scholarships": scholarships,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
 
     today = date.today().isoformat()
     with_deadline = [s for s in scholarships if s["deadline"]]

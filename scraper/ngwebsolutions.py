@@ -98,21 +98,23 @@ def parse_search(html, page_url):
         link = apply_url(item, page_url)
         div = item.select_one("div.ng-force-wrap")
         amount_text = label_value(div, "AMOUNT") if div else None
-        scholarships.append({
-            "name": name,
-            "url": f"{page_url}#{fragment}",
-            "section": "main",
-            "amount": parse_amount(amount_text),
-            "amount_text": amount_text,
-            "deadline": None,  # never a separate field on these sites
-            "deadline_text": None,
-            "description": description_text(div) if div else None,
-            "summary": None,
-            "listing_status": None,  # the public search shows no open/ended status
-            "listing_status_text": None,
-            "extra_fields": {"apply_url": link} if link else {},
-            "detail_fetched": True,  # the search page already holds the full text
-        })
+        scholarships.append(
+            {
+                "name": name,
+                "url": f"{page_url}#{fragment}",
+                "section": "main",
+                "amount": parse_amount(amount_text),
+                "amount_text": amount_text,
+                "deadline": None,  # never a separate field on these sites
+                "deadline_text": None,
+                "description": description_text(div) if div else None,
+                "summary": None,
+                "listing_status": None,  # the public search shows no open/ended status
+                "listing_status_text": None,
+                "extra_fields": {"apply_url": link} if link else {},
+                "detail_fetched": True,  # the search page already holds the full text
+            }
+        )
     return scholarships
 
 

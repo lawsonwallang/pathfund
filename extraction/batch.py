@@ -27,7 +27,7 @@ each item shaped {"id": "<id>", "answer": {...}}, where "answer" follows the ins
 
 Instructions for each listing:
 
-"""
+"""  # noqa: E501 - the prompt text must never be rewrapped (cache keys)
 
 BATCH_PROMPT = BATCH_HEADER + PROMPT
 
@@ -61,9 +61,11 @@ def make_batches(sources, size):
     by_source = {}
     for position, source in enumerate(sources):
         by_source.setdefault(source, []).append(position)
-    return [positions[start:start + size]
-            for positions in by_source.values()
-            for start in range(0, len(positions), size)]
+    return [
+        positions[start : start + size]
+        for positions in by_source.values()
+        for start in range(0, len(positions), size)
+    ]
 
 
 def batch_ids(count):
@@ -72,8 +74,10 @@ def batch_ids(count):
 
 def batch_text(records):
     """The listings for one request, each under its short ID."""
-    return "\n\n".join(f"### Listing ID: {rid}\n{record_text(r)}"
-                       for rid, r in zip(batch_ids(len(records)), records))
+    return "\n\n".join(
+        f"### Listing ID: {rid}\n{record_text(r)}"
+        for rid, r in zip(batch_ids(len(records)), records, strict=True)
+    )
 
 
 class BatchMismatch(Exception):
@@ -87,8 +91,8 @@ def parse_batch(raw, ids):
     in order. Each answer is then checked by validate.py like a single-mode answer."""
     try:
         data = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        raise BatchMismatch("not valid JSON")
+    except json.JSONDecodeError, TypeError:
+        raise BatchMismatch("not valid JSON") from None
     if not isinstance(data, list):
         raise BatchMismatch("answer is not a JSON array")
     if len(data) != len(ids):

@@ -24,6 +24,7 @@ def fixture(name):
 
 # --- listing pages -----------------------------------------------------------
 
+
 def test_listing_rows():
     rows, _ = parse_listing(fixture("academicworks_listing.html"), f"{BASE}/opportunities")
     assert [r["name"] for r in rows] == [
@@ -56,6 +57,7 @@ def test_last_listing_page_has_no_next():
 
 
 # --- opportunity pages -------------------------------------------------------
+
 
 def test_opportunity_page():
     opp = parse_opportunity(fixture("academicworks_opportunity.html"), f"{BASE}/opportunities/1")
@@ -94,49 +96,59 @@ def test_opportunity_page_missing_parts():
 
 # --- status, amount and deadline parsing -------------------------------------
 
-@pytest.mark.parametrize("text, expected", [
-    ("Ended", "ended"),                 # sjcd, uhf
-    ("Deadline 04/01/2027", "open"),    # pvamu: open scholarships show their deadline
-    ("04/01/2027", "open"),
-    ("", None),                         # one sjcd row has a blank status
-    (None, None),
-    ("Something new", None),            # unknown text: don't guess
-])
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Ended", "ended"),  # sjcd, uhf
+        ("Deadline 04/01/2027", "open"),  # pvamu: open scholarships show their deadline
+        ("04/01/2027", "open"),
+        ("", None),  # one sjcd row has a blank status
+        (None, None),
+        ("Something new", None),  # unknown text: don't guess
+    ],
+)
 def test_parse_status(text, expected):
     assert parse_status(text) == expected
 
 
-
-@pytest.mark.parametrize("text, expected", [
-    ("$1,500.00", 1500.0),
-    ("$1,656.25", 1656.25),
-    ("$375", 375.0),
-    ("$ 2,000", 2000.0),
-    ("Up to $5,000 per year", 5000.0),
-    ("Varies", None),
-    ("$500 - $1,000", None),  # a range: no single number
-    ("$0.00", None),          # placeholder, not a real award
-    ("", None),
-    (None, None),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("$1,500.00", 1500.0),
+        ("$1,656.25", 1656.25),
+        ("$375", 375.0),
+        ("$ 2,000", 2000.0),
+        ("Up to $5,000 per year", 5000.0),
+        ("Varies", None),
+        ("$500 - $1,000", None),  # a range: no single number
+        ("$0.00", None),  # placeholder, not a real award
+        ("", None),
+        (None, None),
+    ],
+)
 def test_parse_amount(text, expected):
     assert parse_amount(text) == expected
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("09/23/2019", "2019-09-23"),
-    ("3/5/2026", "2026-03-05"),
-    ("03/15/2025 11:59PM CDT", "2025-03-15"),
-    ("02/30/2026", None),  # not a real date
-    ("Rolling", None),
-    ("", None),
-    (None, None),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("09/23/2019", "2019-09-23"),
+        ("3/5/2026", "2026-03-05"),
+        ("03/15/2025 11:59PM CDT", "2025-03-15"),
+        ("02/30/2026", None),  # not a real date
+        ("Rolling", None),
+        ("", None),
+        (None, None),
+    ],
+)
 def test_parse_deadline(text, expected):
     assert parse_deadline(text) == expected
 
 
 # --- scrape_site, with a fake fetcher instead of the network ----------------
+
 
 class FakeFetcher:
     """Serves pages from a dict. Unknown URLs return None, like a skipped page."""
@@ -196,6 +208,7 @@ def test_scrape_site_limit():
 
 # --- extra sections: /opportunities/flexible and /opportunities/external ----
 
+
 def site_with_sections():
     pages = site_pages()
     pages[f"{BASE}/opportunities/flexible"] = fixture("academicworks_flexible.html")
@@ -214,7 +227,7 @@ def test_every_record_is_tagged_with_its_section():
     scholarships = scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")
     by_url = {s["url"]: s["section"] for s in scholarships}
     assert by_url[f"{BASE}/opportunities/1"] == "main"
-    assert by_url[f"{BASE}/opportunities/4"] == "main"       # from main's page 2
+    assert by_url[f"{BASE}/opportunities/4"] == "main"  # from main's page 2
     assert by_url[f"{BASE}/opportunities/10"] == "flexible"
     assert by_url[f"{BASE}/opportunities/20"] == "external"
     assert by_url[f"{BASE}/opportunities/21"] == "external"
@@ -245,14 +258,14 @@ def test_external_section_quirks():
     scholarships = scrape_site(FakeFetcher(site_with_sections()), f"{BASE}/opportunities")
     by_url = {s["url"]: s for s in scholarships}
     national = by_url[f"{BASE}/opportunities/20"]
-    assert national["listing_status"] == "open"                 # "Visit by 02/04/2027"
+    assert national["listing_status"] == "open"  # "Visit by 02/04/2027"
     assert national["listing_status_text"] == "Visit by 02/04/2027"
     assert national["amount"] == 7000.0
     essay = by_url[f"{BASE}/opportunities/21"]
-    assert essay["amount"] is None                              # a link, not an amount
+    assert essay["amount"] is None  # a link, not an amount
     assert essay["amount_text"] == "https://example.com/sample-scholarship"
     flexible = by_url[f"{BASE}/opportunities/10"]
-    assert flexible["listing_status"] is None                   # blank status column
+    assert flexible["listing_status"] is None  # blank status column
     # One dollar figure, so it's parsed (like "Up to $5,000 per year" above);
     # the "up to" wording stays in amount_text for the validation slice.
     assert flexible["amount"] == 500.0
@@ -278,7 +291,9 @@ def test_scrape_site_stops_at_empty_page():
 
 def test_scrape_site_stops_if_pagination_repeats():
     # A "next" link that points back to a page we've seen shouldn't loop forever
-    looping = {f"{BASE}/opportunities": fixture("academicworks_listing.html"),
-               f"{BASE}/?page=2": fixture("academicworks_listing.html")}
+    looping = {
+        f"{BASE}/opportunities": fixture("academicworks_listing.html"),
+        f"{BASE}/?page=2": fixture("academicworks_listing.html"),
+    }
     scholarships = scrape_site(FakeFetcher(looping), f"{BASE}/opportunities")
     assert len(scholarships) == 3

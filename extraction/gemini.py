@@ -30,8 +30,7 @@ REQUEST_TIMEOUT_SECONDS = 180
 # Network-level failures (no HTTP status at all) that are worth retrying. The
 # SDK sends through httpx2, whose errors are separate classes from httpx's.
 # httpx2.NetworkError covers connect, read, write and close errors.
-NETWORK_ERRORS = (httpx.TimeoutException, httpx.ConnectError,
-                  httpx2.TimeoutException, httpx2.NetworkError)
+NETWORK_ERRORS = (httpx.TimeoutException, httpx.ConnectError, httpx2.TimeoutException, httpx2.NetworkError)
 
 
 class MissingAPIKey(Exception):
@@ -66,9 +65,17 @@ def suggested_delay(error):
 
 
 class GeminiExtractor:
-    def __init__(self, model, requests_per_minute=5, max_attempts=4,
-                 client=None, sleep=time.sleep, clock=time.monotonic,
-                 prompt=PROMPT, schema=SCHEMA):
+    def __init__(
+        self,
+        model,
+        requests_per_minute=5,
+        max_attempts=4,
+        client=None,
+        sleep=time.sleep,
+        clock=time.monotonic,
+        prompt=PROMPT,
+        schema=SCHEMA,
+    ):
         self.model = model
         # The eligibility prompt and schema by default; another task (e.g. the
         # pages adapter's split) passes its own. Defaults keep extraction unchanged.
@@ -91,6 +98,7 @@ class GeminiExtractor:
         if not key:
             raise MissingAPIKey("GEMINI_API_KEY is not set. Add it to .env (see data/README.md).")
         from google import genai
+
         # Without a timeout one stuck request can hang for many minutes.
         options = types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000)  # milliseconds
         return genai.Client(api_key=key, http_options=options)
@@ -117,14 +125,19 @@ class GeminiExtractor:
             self.api_calls += 1
             try:
                 response = self.client.models.generate_content(
-                    model=self.model, contents=prompt + text, config=config,
+                    model=self.model,
+                    contents=prompt + text,
+                    config=config,
                 )
             except errors.APIError as error:
                 if error.code == 429 and is_daily_quota(error):
                     raise DailyQuotaExceeded(str(error)) from error
                 if error.code in RETRY_CODES and attempt < self.max_attempts:
                     wait = suggested_delay(error) or BACKOFF_SECONDS[min(attempt, len(BACKOFF_SECONDS)) - 1]
-                    print(f"    {error.code} {error.status}; retry {attempt}/{self.max_attempts - 1} in {wait:.0f}s")
+                    print(
+                        f"    {error.code} {error.status}; "
+                        f"retry {attempt}/{self.max_attempts - 1} in {wait:.0f}s"
+                    )
                     self.sleep(wait)
                     continue
                 raise ExtractionFailed(f"{error.code} {error.status}: {error.message}") from error

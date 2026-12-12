@@ -28,8 +28,27 @@ from scraper.split_prompt import SPLIT_PROMPT_VERSION, SPLIT_SCHEMA
 
 # Inside the main content, these are navigation, not scholarship text.
 NOT_CONTENT = "header, nav, aside, footer, script, style, noscript, form, label, input, select, iframe"
-BLOCKS = ["p", "li", "div", "ol", "ul", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6",
-          "tr", "dt", "dd", "blockquote", "button", "table"]
+BLOCKS = [
+    "p",
+    "li",
+    "div",
+    "ol",
+    "ul",
+    "section",
+    "article",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "tr",
+    "dt",
+    "dd",
+    "blockquote",
+    "button",
+    "table",
+]
 LINK_MARK = "\x00{}\x00"  # stands in for a link inside the text, removed before anyone sees it
 
 
@@ -89,8 +108,8 @@ def apply_split(lines, raw, page_url):
         answer = json.loads(raw)
         items = answer["scholarships"]
         assert isinstance(items, list)
-    except (ValueError, KeyError, TypeError, AssertionError):
-        return [], ["invalid_answer: not {\"scholarships\": [...]}"]
+    except ValueError, KeyError, TypeError, AssertionError:
+        return [], ['invalid_answer: not {"scholarships": [...]}']
 
     records, flags, used, covered = [], [], {}, {}
     for item in items:
@@ -108,7 +127,7 @@ def apply_split(lines, raw, page_url):
                 break
         for n in range(start, end + 1):
             covered.setdefault(n, name)
-        chunk = lines[start - 1:end]
+        chunk = lines[start - 1 : end]
         text = "\n".join(line["text"] for line in chunk)
         if name.lower() not in text.lower():
             flags.append(f"name_not_in_text: {name!r} (lines {start}-{end})")
@@ -117,25 +136,29 @@ def apply_split(lines, raw, page_url):
         base = slug(name)
         used[base] = used.get(base, 0) + 1
         fragment = base if used[base] == 1 else f"{base}-{used[base]}"
-        records.append({
-            "name": name,
-            "url": f"{page_url}#{fragment}",
-            "section": "main",
-            "amount": None,  # no amount field on a plain page; extraction reads the text
-            "amount_text": None,
-            "deadline": None,
-            "deadline_text": None,
-            "description": text,
-            "summary": None,
-            "listing_status": None,
-            "listing_status_text": None,
-            "extra_fields": {"apply_url": link} if link else {},
-            "detail_fetched": True,
-        })
+        records.append(
+            {
+                "name": name,
+                "url": f"{page_url}#{fragment}",
+                "section": "main",
+                "amount": None,  # no amount field on a plain page; extraction reads the text
+                "amount_text": None,
+                "deadline": None,
+                "deadline_text": None,
+                "description": text,
+                "summary": None,
+                "listing_status": None,
+                "listing_status_text": None,
+                "extra_fields": {"apply_url": link} if link else {},
+                "detail_fetched": True,
+            }
+        )
     uncovered = [n for n in range(1, len(lines) + 1) if n not in covered]
     if uncovered:
-        flags.append(f"uncovered: {len(uncovered)} of {len(lines)} lines in no scholarship "
-                     f"(intros, general text): {compact(uncovered)}")
+        flags.append(
+            f"uncovered: {len(uncovered)} of {len(lines)} lines in no scholarship "
+            f"(intros, general text): {compact(uncovered)}"
+        )
     return records, flags
 
 

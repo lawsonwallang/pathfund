@@ -34,10 +34,22 @@ python extract.py --all --refresh uhd,tsu                   # re-run those sourc
 python extract.py --batch 5 --model gemini-3.5-flash-lite   # 5 records per request (also with --all / --sample)
 python validate_clean.py [--today 2027-01-15]               # drop/normalize/dedupe the full run -> data/clean/ (no API calls)
 pytest                                                      # all tests (no network)
+ruff format . && ruff check --fix .                         # format + lint, fixing what ruff can
+ruff check . && ruff format --check .                       # what CI runs: fails on any lint/format error
 pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
 
-The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step. CI (`.github/workflows/tests.yml`) runs `pytest` on every push and PR with Python 3.14. Tests must stay offline, with no Postgres and no `.env`: `tests/conftest.py` blocks network connections in every test, so use saved fixtures or `FakeFetcher`. The one exception is `tests/test_db.py`: skipped unless `DATABASE_URL` is set (CI never sets it); run it with `DATABASE_URL=dbname=pathfund pytest tests/test_db.py`. It works in a temporary schema it drops afterwards and uses fake embeddings.
+The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; lint and formatting use ruff (settings in `pyproject.toml`, version pinned in `requirements.txt`); there is no build step. CI (`.github/workflows/tests.yml`) runs `pytest` and, in a separate job, `ruff check` + `ruff format --check` on every push and PR with Python 3.14. Tests must stay offline, with no Postgres and no `.env`: `tests/conftest.py` blocks network connections in every test, so use saved fixtures or `FakeFetcher`. The one exception is `tests/test_db.py`: skipped unless `DATABASE_URL` is set (CI never sets it); run it with `DATABASE_URL=dbname=pathfund pytest tests/test_db.py`. It works in a temporary schema it drops afterwards and uses fake embeddings.
+
+## Code quality
+
+- Before finishing any change, run `ruff format . && ruff check --fix .`, then `ruff check . && ruff format --check .` and `pytest`; all must pass (CI fails otherwise).
+- Keep functions small and named for what they do.
+- No dead code: delete unused functions, variables, imports and commented-out code instead of keeping them.
+- No duplicated logic: reuse the existing helper (e.g. `record_key`, `cache_key`, `normalize_*`, `embed`) instead of rewriting it.
+- Every public function (no leading `_`) has a docstring saying what it does and returns.
+- Ruff config: line length 110; rules F (pyflakes), E/W (pycodestyle), I (import sorting), B (bugbear), SIM (simplify). Fix the code rather than adding `noqa`. The one standing exception: prompt strings (`PROMPT_V3`, `DEADLINE_RULE`, `BATCH_HEADER`) carry `# noqa: E501` after the closing `"""`, because rewrapping a prompt changes its text and every cache key.
+- `zip()` always has `strict=True` (lists that must match fail loudly). The only `strict=False` is the batch fallback in `extract.py`, which is shorter on purpose when a run stops on its budget.
 
 ## Architecture
 

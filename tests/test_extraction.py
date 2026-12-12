@@ -4,6 +4,8 @@ fake Gemini client stands in for Google's API. Records are made-up Sample: data.
 """
 
 import json
+from argparse import Namespace
+from datetime import datetime
 
 import httpx
 import httpx2
@@ -13,7 +15,22 @@ from google.genai import errors, types
 import extract
 import extraction
 from extraction import extractor_settings, gemini
-from extraction.base import AUDIENCES, FIELDS, PROMPT, PROMPT_VERSION, REQUIREMENT_KEYS, SCHEMA, DailyQuotaExceeded, ExtractionFailed, record_text
+from extraction.base import (
+    AUDIENCES,
+    DEADLINE_RULE,
+    FIELDS,
+    FIELDS_V3,
+    PREVIOUS_VERSION,
+    PROMPT,
+    PROMPT_V3,
+    PROMPT_VERSION,
+    REQUIREMENT_KEYS,
+    SCHEMA,
+    SCHEMA_V3,
+    DailyQuotaExceeded,
+    ExtractionFailed,
+    record_text,
+)
 from extraction.cache import Cache, cache_key
 from extraction.gemini import GeminiExtractor, MissingAPIKey
 from extraction.validate import validate
@@ -70,6 +87,7 @@ def record(n, section="main", description="Sample text."):
 
 
 # --- validation: one rule per test --------------------------------------------
+
 
 def test_valid_answer_has_no_flags():
     data, flags = validate(json.dumps(good_answer()), SAMPLE_TEXT)
@@ -132,7 +150,9 @@ def test_wrong_types_are_flagged():
 
 
 def test_requirements_shape_is_checked():
-    answer = good_answer(requirements={"first_gen": "yes", "gender": None, "citizenship": None, "veteran": True})
+    answer = good_answer(
+        requirements={"first_gen": "yes", "gender": None, "citizenship": None, "veteran": True}
+    )
     _, flags = validate(json.dumps(answer), SAMPLE_TEXT)
     assert "requirements: missing fields: other" in flags
     assert "requirements: unexpected fields: veteran" in flags
@@ -147,6 +167,7 @@ def test_all_nulls_is_valid():
 
 # --- record text ----------------------------------------------------------------
 
+
 def test_record_text_includes_award_description_and_extra_fields():
     text = record_text(record(1, description="Sample: For welders."))
     assert "Name: Sample: Award 1" in text
@@ -156,6 +177,7 @@ def test_record_text_includes_award_description_and_extra_fields():
 
 
 # --- cache ----------------------------------------------------------------------
+
 
 def test_rerun_uses_cache_and_makes_no_calls(tmp_path):
     fake = FakeExtractor()
@@ -201,6 +223,7 @@ def test_invalid_answer_keeps_raw_text(tmp_path):
 
 # --- Gemini retries (fake client, fake sleep) -----------------------------------
 
+
 class Response:
     def __init__(self, text):
         self.text = text
@@ -225,13 +248,22 @@ class FakeClient:
 
 
 def rate_limited(details=()):
-    body = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "slow down", "details": list(details)}}
+    body = {
+        "error": {
+            "code": 429,
+            "status": "RESOURCE_EXHAUSTED",
+            "message": "slow down",
+            "details": list(details),
+        }
+    }
     return errors.ClientError(429, body)
 
 
 RETRY_INFO = {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "37s"}
-DAILY = {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
-         "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}
+DAILY = {
+    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+    "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}],
+}
 
 
 def make_gemini(outcomes, rpm=5):
@@ -242,8 +274,13 @@ def make_gemini(outcomes, rpm=5):
         sleeps.append(seconds)
         clock["now"] += seconds
 
-    extractor = GeminiExtractor("gemini-test", requests_per_minute=rpm, client=FakeClient(outcomes),
-                                sleep=sleep, clock=lambda: clock["now"])
+    extractor = GeminiExtractor(
+        "gemini-test",
+        requests_per_minute=rpm,
+        client=FakeClient(outcomes),
+        sleep=sleep,
+        clock=lambda: clock["now"],
+    )
     return extractor, sleeps
 
 
@@ -266,16 +303,25 @@ def test_default_gemini_request_is_the_eligibility_prompt_and_schema_unchanged()
     call = extractor.client.models.calls[0]
     assert call["contents"] == PROMPT + "Sample text."
     expected = types.GenerateContentConfig(
-        temperature=0, response_mime_type="application/json", response_json_schema=SCHEMA)
+        temperature=0, response_mime_type="application/json", response_json_schema=SCHEMA
+    )
     assert call["config"].model_dump(exclude_none=True) == expected.model_dump(exclude_none=True)
     assert set(call["config"].model_dump(exclude_none=True)) == {
-        "temperature", "response_mime_type", "response_json_schema"}
+        "temperature",
+        "response_mime_type",
+        "response_json_schema",
+    }
 
 
 def test_gemini_can_send_another_prompt_and_schema():
     other_schema = {"type": "object", "properties": {"x": {"type": "string"}}}
-    extractor = GeminiExtractor("gemini-test", client=FakeClient(['{"x": "y"}']), sleep=lambda s: None,
-                                prompt="Sample: other task.\n", schema=other_schema)
+    extractor = GeminiExtractor(
+        "gemini-test",
+        client=FakeClient(['{"x": "y"}']),
+        sleep=lambda s: None,
+        prompt="Sample: other task.\n",
+        schema=other_schema,
+    )
     extractor.extract("text")
     call = extractor.client.models.calls[0]
     assert call["contents"] == "Sample: other task.\ntext"
@@ -330,7 +376,7 @@ def test_gemini_daily_quota_raises_immediately():
 
 
 def test_gemini_throttles_between_requests():
-    extractor, sleeps = make_gemini(['{}', '{}'], rpm=5)
+    extractor, sleeps = make_gemini(["{}", "{}"], rpm=5)
     extractor.extract("a")
     extractor.extract("b")
     assert sleeps == [12.0]  # 60s / 5 requests per minute
@@ -406,27 +452,33 @@ def test_unknown_model_is_refused():
 
 
 def test_throttle_is_80_percent_of_rpm():
-    extractor, sleeps = make_gemini(['{}', '{}'], rpm=extractor_settings(CONFIG)["requests_per_minute"])
+    extractor, sleeps = make_gemini(["{}", "{}"], rpm=extractor_settings(CONFIG)["requests_per_minute"])
     extractor.extract("a")
     extractor.extract("b")
     assert sleeps == [15.0]  # 5 RPM * 0.8 = 4 per minute = one every 15s
 
 
 def test_one_retry_on_low_quota_models():
-    extractor = GeminiExtractor("big-model", max_attempts=extractor_settings(CONFIG)["max_attempts"],
-                                client=FakeClient([errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}})] * 2),
-                                sleep=lambda s: None)
+    extractor = GeminiExtractor(
+        "big-model",
+        max_attempts=extractor_settings(CONFIG)["max_attempts"],
+        client=FakeClient([errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}})] * 2),
+        sleep=lambda s: None,
+    )
     with pytest.raises(ExtractionFailed, match="503"):
         extractor.extract("hello")
     assert extractor.api_calls == 2  # the first try plus exactly one retry
 
 
 def test_output_file_is_named_after_the_model():
-    assert extract.output_path("gemini-3.5-flash-lite", "v2").name == "sample_20.gemini-3.5-flash-lite.v2.json"
+    assert (
+        extract.output_path("gemini-3.5-flash-lite", "v2").name == "sample_20.gemini-3.5-flash-lite.v2.json"
+    )
     assert extract.output_path("m").name == f"sample_20.m.{PROMPT_VERSION}.json"
 
 
 # --- frozen samples and labels -------------------------------------------------
+
 
 def frozen_sample(n=15, source="uhf"):
     """A made-up frozen sample: (source, record) pairs as load_sample returns them."""
@@ -436,7 +488,9 @@ def frozen_sample(n=15, source="uhf"):
 def write_frozen(path, sample, name="holdout_15"):
     path.parent.mkdir(parents=True, exist_ok=True)
     records = [{"source": source, "record": r} for source, r in sample]
-    path.write_text(json.dumps({"sample": name, "frozen_at": "2026-12-10T00:00:00+00:00", "records": records}))
+    path.write_text(
+        json.dumps({"sample": name, "frozen_at": "2026-12-10T00:00:00+00:00", "records": records})
+    )
 
 
 def test_load_sample_keeps_records_and_order(tmp_path):
@@ -508,19 +562,25 @@ def test_labels_file_is_all_todo_and_never_overwritten(tmp_path):
 
 # --- full run (--all) ----------------------------------------------------------------
 
-from argparse import Namespace  # noqa: E402
-from datetime import datetime  # noqa: E402
 
-ALL_CONFIG = {"provider": "gemini", "model": "gemini-big", "rpm_safety": 0.8, "rpd_safety": 0.9,
-              "models": {"gemini-big": {"rpm": 5, "rpd": 20, "max_retries": 1},
-                         "gemini-3.5-flash-lite": {"rpm": 15, "rpd": 10, "max_retries": 1}}}
+ALL_CONFIG = {
+    "provider": "gemini",
+    "model": "gemini-big",
+    "rpm_safety": 0.8,
+    "rpd_safety": 0.9,
+    "models": {
+        "gemini-big": {"rpm": 5, "rpd": 20, "max_retries": 1},
+        "gemini-3.5-flash-lite": {"rpm": 15, "rpd": 10, "max_retries": 1},
+    },
+}
 
 
 class CountingExtractor(FakeExtractor):
     """A fake with the real extractor's counters: api_calls (retries included) and max_attempts."""
 
-    def __init__(self, answer=None, name="gemini:gemini-3.5-flash-lite", model="gemini-3.5-flash-lite",
-                 max_attempts=2):
+    def __init__(
+        self, answer=None, name="gemini:gemini-3.5-flash-lite", model="gemini-3.5-flash-lite", max_attempts=2
+    ):
         super().__init__(answer, name)
         self.model = model
         self.max_attempts = max_attempts
@@ -563,19 +623,30 @@ def full_run(tmp_path, monkeypatch, extractor, day=10, **args):
 
 def test_houston_sources_first_then_the_rest_in_listed_order():
     assert extract.source_order(["txstate", "pvamu", "utexas", "uhf", "tsu"]) == [
-        "uhf", "tsu", "pvamu", "txstate", "utexas"]
+        "uhf",
+        "tsu",
+        "pvamu",
+        "txstate",
+        "utexas",
+    ]
 
 
 def test_all_records_skips_ended_and_empty_and_unlisted_sources(tmp_path):
-    write_all_data(tmp_path, {
-        "txstate": [status_record(1, "open"), status_record(2, "ended")],
-        "uhd": [status_record(3), status_record(4, description="  "), status_record(5, description=None)],
-        "sjcd": [status_record(6, "open")],  # scraped but no longer in sources.json
-    }, listed=["txstate", "uhd"])
+    write_all_data(
+        tmp_path,
+        {
+            "txstate": [status_record(1, "open"), status_record(2, "ended")],
+            "uhd": [status_record(3), status_record(4, description="  "), status_record(5, description=None)],
+            "sjcd": [status_record(6, "open")],  # scraped but no longer in sources.json
+        },
+        listed=["txstate", "uhd"],
+    )
     sample, counts = extract.all_records(tmp_path)
     assert [(s, r["url"].rsplit("/", 1)[1]) for s, r in sample] == [("uhd", "3"), ("txstate", "1")]
-    assert counts == {"uhd": {"total": 3, "ended": 0, "empty": 2, "eligible": 1},
-                      "txstate": {"total": 2, "ended": 1, "empty": 0, "eligible": 1}}
+    assert counts == {
+        "uhd": {"total": 3, "ended": 0, "empty": 2, "eligible": 1},
+        "txstate": {"total": 2, "ended": 1, "empty": 0, "eligible": 1},
+    }
 
 
 def test_daily_budget_is_the_safety_share_of_rpd():
@@ -587,7 +658,7 @@ def test_days_needed_uses_todays_leftover_first():
     assert extract.days_needed(0, 450, 450) == 0
     assert extract.days_needed(4789, 450, 450) == 11
     assert extract.days_needed(100, 50, 450) == 2  # 50 today, 50 tomorrow
-    assert extract.days_needed(100, 0, 450) == 1   # nothing left today: starts tomorrow
+    assert extract.days_needed(100, 0, 450) == 1  # nothing left today: starts tomorrow
 
 
 def test_budget_stops_before_a_record_whose_retries_might_not_fit(tmp_path):
@@ -630,11 +701,15 @@ def test_full_run_writes_all_file_with_flags_and_never_touches_samples(tmp_path,
     write_all_data(tmp_path, {"uhf": [status_record(1)], "txstate": [status_record(2, "open")]})
     extractor = CountingExtractor(answer=good_answer(state="Texas"))  # a bad state: flagged, not fixed
     full_run(tmp_path, monkeypatch, extractor)
-    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
+    out = json.loads(
+        (tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text()
+    )
     assert [r["source"] for r in out["records"]] == ["uhf", "txstate"]
     assert all(any(f.startswith("state") for f in r["flags"]) for r in out["records"])
     assert sorted(p.name for p in (tmp_path / "extracted").iterdir()) == [
-        f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json", "usage.json"]
+        f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json",
+        "usage.json",
+    ]
     assert not (tmp_path / "labels").exists() and not (tmp_path / "eval").exists()
     assert "stopped: finished" in capsys.readouterr().out
 
@@ -654,7 +729,9 @@ def test_full_run_stops_at_the_budget_and_continues_the_next_day(tmp_path, monke
     next_day = CountingExtractor(max_attempts=2)
     full_run(tmp_path, monkeypatch, next_day, day=11)
     assert next_day.api_calls == 6  # the cache answers the first 8
-    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
+    out = json.loads(
+        (tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text()
+    )
     assert len(out["records"]) == 14
     assert "stopped: finished" in capsys.readouterr().out
 
@@ -662,7 +739,9 @@ def test_full_run_stops_at_the_budget_and_continues_the_next_day(tmp_path, monke
 def test_failed_records_are_kept_flagged_and_retried_next_run(tmp_path, monkeypatch):
     write_all_data(tmp_path, {"uhf": [status_record(1)]})
     full_run(tmp_path, monkeypatch, CountingExtractor(answer=ExtractionFailed("503 UNAVAILABLE")))
-    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
+    out = json.loads(
+        (tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text()
+    )
     assert out["records"][0]["output"] is None and "extraction_failed" in out["records"][0]["flags"][0]
     retry = CountingExtractor()
     full_run(tmp_path, monkeypatch, retry, day=11)
@@ -670,10 +749,16 @@ def test_failed_records_are_kept_flagged_and_retried_next_run(tmp_path, monkeypa
 
 
 def test_dry_run_never_builds_an_extractor(tmp_path, monkeypatch, capsys):
-    write_all_data(tmp_path, {"uhf": [status_record(1), status_record(2, "ended")],
-                              "txstate": [status_record(i, "open") for i in range(3, 25)]})
+    write_all_data(
+        tmp_path,
+        {
+            "uhf": [status_record(1), status_record(2, "ended")],
+            "txstate": [status_record(i, "open") for i in range(3, 25)],
+        },
+    )
     Cache(tmp_path / "llm_cache").put(  # one record already answered
-        cache_key("gemini:gemini-3.5-flash-lite", record_text(status_record(1))), "{}", "x")
+        cache_key("gemini:gemini-3.5-flash-lite", record_text(status_record(1))), "{}", "x"
+    )
     monkeypatch.setattr(extract, "DATA", tmp_path)
 
     def no_extractor(*args, **kwargs):
@@ -681,13 +766,20 @@ def test_dry_run_never_builds_an_extractor(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(extract, "load_extractor", no_extractor)
     ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
-    extract.run_all(Namespace(model=None, limit=None, dry_run=True), cache=Cache(tmp_path / "llm_cache"),
-                    ledger=ledger, config_path=tmp_path / "config.json")
+    extract.run_all(
+        Namespace(model=None, limit=None, dry_run=True),
+        cache=Cache(tmp_path / "llm_cache"),
+        ledger=ledger,
+        config_path=tmp_path / "config.json",
+    )
     out = capsys.readouterr().out
     assert "* uhf" in out and "txstate" in out
-    lines = {line.split()[1] if line.startswith("*") else line.split()[0]: line.split()
-             for line in out.splitlines() if line.strip()}
-    assert lines["uhf"][-3:] == ["1", "0", "0"]       # 1 cached, 0 v3 reuse, 0 to run
+    lines = {
+        line.split()[1] if line.startswith("*") else line.split()[0]: line.split()
+        for line in out.splitlines()
+        if line.strip()
+    }
+    assert lines["uhf"][-3:] == ["1", "0", "0"]  # 1 cached, 0 v3 reuse, 0 to run
     assert lines["txstate"][-3:] == ["0", "0", "22"]  # 22 to run
     assert "Estimated days: 3 for everything" in out  # 22 at 9 a day
     assert not (tmp_path / "extracted").exists()  # nothing written, no usage recorded
@@ -704,24 +796,23 @@ def test_dry_run_and_all_flags_are_checked(monkeypatch):
 
 # --- prompt v4: deadline, v3 reuse, --refresh ---------------------------------------------
 
-from extraction.base import (DEADLINE_RULE, FIELDS_V3, PREVIOUS_VERSION, PROMPT_V3,  # noqa: E402
-                             SCHEMA_V3)
-
 V3_KEY_OF_PINNED_TEXT = "59b57997cd22ab7c17a4f50df2cef239e9b5967630ff42ac3091f3fcc8c88e76"
 
 
 def test_v3_cache_key_is_unchanged():
     # Computed with the committed v3 code before v4 existed. If this fails, every v3
     # answer in data/llm_cache/ would be lost to the full run's reuse.
-    assert cache_key("gemini:gemini-3.5-flash-lite", "Name: Sample: Pinned Award",
-                     PREVIOUS_VERSION, SCHEMA_V3) == V3_KEY_OF_PINNED_TEXT
+    assert (
+        cache_key("gemini:gemini-3.5-flash-lite", "Name: Sample: Pinned Award", PREVIOUS_VERSION, SCHEMA_V3)
+        == V3_KEY_OF_PINNED_TEXT
+    )
 
 
 def test_v4_is_v3_plus_deadline():
     assert PROMPT_VERSION == "v4" and PREVIOUS_VERSION == "v3"
     assert FIELDS == FIELDS_V3 + ["deadline"] and "deadline" not in SCHEMA_V3["properties"]
     assert SCHEMA["properties"]["deadline"] == {"type": ["string", "null"]}
-    assert PROMPT == PROMPT_V3.replace("\nScholarship listing:\n", DEADLINE_RULE + "\nScholarship listing:\n")
+    assert PROMPT_V3.replace("\nScholarship listing:\n", DEADLINE_RULE + "\nScholarship listing:\n") == PROMPT
     assert cache_key("m", "t") != cache_key("m", "t", PREVIOUS_VERSION, SCHEMA_V3)
 
 
@@ -729,8 +820,11 @@ DEADLINE_TEXT = "Name: Sample: Award\n\nDescription:\nSample: Deadline: March 8,
 
 
 def deadline_flags(deadline, text=DEADLINE_TEXT):
-    return [f for f in validate(json.dumps(good_answer(min_gpa=None, amount=None, deadline=deadline)), text)[1]
-            if f.startswith("deadline")]
+    return [
+        f
+        for f in validate(json.dumps(good_answer(min_gpa=None, amount=None, deadline=deadline)), text)[1]
+        if f.startswith("deadline")
+    ]
 
 
 def test_deadline_in_text_has_no_flag():
@@ -739,7 +833,9 @@ def test_deadline_in_text_has_no_flag():
 
 @pytest.mark.parametrize("bad", ["March 8, 2027", "2027-3-8", "2027-02-30", "08/03/2027", 20270308])
 def test_deadline_must_be_a_real_iso_date(bad):
-    assert deadline_flags(bad) and ("YYYY-MM-DD" in deadline_flags(bad)[0] or "a string" in deadline_flags(bad)[0])
+    assert deadline_flags(bad) and (
+        "YYYY-MM-DD" in deadline_flags(bad)[0] or "a string" in deadline_flags(bad)[0]
+    )
 
 
 def test_deadline_year_and_day_must_appear_in_text():
@@ -757,8 +853,12 @@ def test_v3_answer_is_checked_against_v3_fields():
 
 def put_v3_answer(cache, name, record_):
     v3_answer = {k: v for k, v in good_answer().items() if k != "deadline"}
-    cache.put(cache_key(name, record_text(record_), PREVIOUS_VERSION, SCHEMA_V3), json.dumps(v3_answer), name,
-              prompt_version=PREVIOUS_VERSION)
+    cache.put(
+        cache_key(name, record_text(record_), PREVIOUS_VERSION, SCHEMA_V3),
+        json.dumps(v3_answer),
+        name,
+        prompt_version=PREVIOUS_VERSION,
+    )
 
 
 def test_full_run_reuses_v3_answers_and_sends_the_rest(tmp_path):
@@ -774,8 +874,9 @@ def test_full_run_reuses_v3_answers_and_sends_the_rest(tmp_path):
 def test_refresh_sources_skip_v3_reuse(tmp_path):
     cache, extractor = Cache(tmp_path), CountingExtractor()
     put_v3_answer(cache, extractor.name, record(1))
-    results, stats = extract.run_extraction([("uhd", record(1))], extractor, cache, reuse_previous=True,
-                                            refresh={"uhd"})
+    results, stats = extract.run_extraction(
+        [("uhd", record(1))], extractor, cache, reuse_previous=True, refresh={"uhd"}
+    )
     assert extractor.api_calls == 1 and results[0]["prompt_version"] == "v4" and not stats["reused_previous"]
 
 
@@ -787,7 +888,9 @@ def test_sample_runs_never_reuse_v3(tmp_path):
 
 
 def test_full_run_refresh_and_dry_run_columns(tmp_path, monkeypatch, capsys):
-    write_all_data(tmp_path, {"uhd": [status_record(1), status_record(2)], "txstate": [status_record(3, "open")]})
+    write_all_data(
+        tmp_path, {"uhd": [status_record(1), status_record(2)], "txstate": [status_record(3, "open")]}
+    )
     cache = Cache(tmp_path / "llm_cache")
     for n in (1, 3):
         put_v3_answer(cache, "gemini:gemini-3.5-flash-lite", status_record(n, "open" if n == 3 else None))
@@ -795,14 +898,21 @@ def test_full_run_refresh_and_dry_run_columns(tmp_path, monkeypatch, capsys):
     ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
 
     def dry(refresh):
-        extract.run_all(Namespace(model=None, limit=None, dry_run=True, refresh=refresh), cache=cache,
-                        ledger=ledger, config_path=tmp_path / "config.json")
+        extract.run_all(
+            Namespace(model=None, limit=None, dry_run=True, refresh=refresh),
+            cache=cache,
+            ledger=ledger,
+            config_path=tmp_path / "config.json",
+        )
         out = capsys.readouterr().out
-        return {line.split()[1] if line.startswith("*") else line.split()[0]: line.split()[-3:]
-                for line in out.splitlines() if line.strip()}
+        return {
+            line.split()[1] if line.startswith("*") else line.split()[0]: line.split()[-3:]
+            for line in out.splitlines()
+            if line.strip()
+        }
 
-    assert dry(None)["uhd"] == ["0", "1", "1"]       # cached, v3 reuse, to run
-    assert dry(["uhd"])["uhd"] == ["0", "0", "2"]    # refreshed: both run on v4
+    assert dry(None)["uhd"] == ["0", "1", "1"]  # cached, v3 reuse, to run
+    assert dry(["uhd"])["uhd"] == ["0", "0", "2"]  # refreshed: both run on v4
     assert dry(["uhd"])["txstate"] == ["0", "1", "0"]
     with pytest.raises(SystemExit, match="--refresh: no scraped records for nope"):
         dry(["nope"])
@@ -825,34 +935,41 @@ def test_deadline_15_is_a_deadline_only_holdout(tmp_path):
 
 # --- deadline check: numeric dates and two-digit years ---------------------------------
 
+
 def text_with(sentence):
     return f"Name: Sample: Award\n\nDescription:\nSample: {sentence}"
 
 
-@pytest.mark.parametrize("sentence, deadline", [
-    ("APPLICATION DEADLINE - 10/1/26 at 11:59pm", "2026-10-01"),     # two-digit year, month first
-    ("Deadline: 10/01/2026", "2026-10-01"),                          # zero-padded, four-digit year
-    ("Deadline: 1/31/27", "2027-01-31"),
-    ("Deadline: 31/01/2027", "2027-01-31"),                          # day first
-    ("Deadline: 10-1-26", "2026-10-01"),                             # dashes
-    ("Deadline: 10.1.26", "2026-10-01"),                             # dots
-    ("Deadline: 2027-01-31", "2027-01-31"),                          # ISO in the text
-    ("Apply by October 1, '26", "2026-10-01"),                       # month name, two-digit year
-    ("Apply by Oct. 1st 26", "2026-10-01"),
-    ("Deadline: March 8, 2027", "2027-03-08"),                       # the old rule still works
-])
+@pytest.mark.parametrize(
+    "sentence, deadline",
+    [
+        ("APPLICATION DEADLINE - 10/1/26 at 11:59pm", "2026-10-01"),  # two-digit year, month first
+        ("Deadline: 10/01/2026", "2026-10-01"),  # zero-padded, four-digit year
+        ("Deadline: 1/31/27", "2027-01-31"),
+        ("Deadline: 31/01/2027", "2027-01-31"),  # day first
+        ("Deadline: 10-1-26", "2026-10-01"),  # dashes
+        ("Deadline: 10.1.26", "2026-10-01"),  # dots
+        ("Deadline: 2027-01-31", "2027-01-31"),  # ISO in the text
+        ("Apply by October 1, '26", "2026-10-01"),  # month name, two-digit year
+        ("Apply by Oct. 1st 26", "2026-10-01"),
+        ("Deadline: March 8, 2027", "2027-03-08"),  # the old rule still works
+    ],
+)
 def test_deadline_written_as_a_date_has_no_flag(sentence, deadline):
     assert deadline_flags(deadline, text_with(sentence)) == []
 
 
-@pytest.mark.parametrize("sentence, deadline", [
-    ("APPLICATION DEADLINE - 10/1/26", "2026-10-02"),          # different day
-    ("APPLICATION DEADLINE - 10/1/26", "2027-10-01"),          # different year
-    ("APPLICATION DEADLINE - 10/1/26", "2026-11-01"),          # different month, day not in text either
-    ("Complete 26 credit hours. Deadline: October 1.", "2026-10-01"),  # a stray 26 is not a year
-    ("Spring 26 term. Apply early.", "2026-03-26"),            # no date written at all
-    ("Deadline: 13/13/26", "2026-01-13"),                      # not a real date in either order
-])
+@pytest.mark.parametrize(
+    "sentence, deadline",
+    [
+        ("APPLICATION DEADLINE - 10/1/26", "2026-10-02"),  # different day
+        ("APPLICATION DEADLINE - 10/1/26", "2027-10-01"),  # different year
+        ("APPLICATION DEADLINE - 10/1/26", "2026-11-01"),  # different month, day not in text either
+        ("Complete 26 credit hours. Deadline: October 1.", "2026-10-01"),  # a stray 26 is not a year
+        ("Spring 26 term. Apply early.", "2026-03-26"),  # no date written at all
+        ("Deadline: 13/13/26", "2026-01-13"),  # not a real date in either order
+    ],
+)
 def test_deadline_not_written_in_the_text_is_still_flagged(sentence, deadline):
     flags = deadline_flags(deadline, text_with(sentence))
     assert flags and "not found in text" in flags[0]

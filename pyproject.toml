@@ -1,0 +1,17 @@
+# Tool settings only (Pathfund is run as scripts, not installed as a package).
+# Run before finishing any change:  ruff format . && ruff check --fix . && pytest
+
+[tool.ruff]
+line-length = 110
+target-version = "py314"
+extend-exclude = ["data"]  # scraped and generated files, never code
+
+[tool.ruff.lint]
+select = [
+    "F",    # pyflakes: unused imports/variables, undefined names
+    "E",    # pycodestyle errors (incl. E501 line length)
+    "W",    # pycodestyle warnings (whitespace)
+    "I",    # import sorting (isort)
+    "B",    # bugbear: likely bugs (e.g. zip() without strict=)
+    "SIM",  # simplify: needlessly complex code
+]

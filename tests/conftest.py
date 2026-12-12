@@ -18,6 +18,7 @@ def no_network(monkeypatch):
     same on your laptop and in GitHub Actions. To test code that fetches pages,
     use a saved HTML fixture or FakeFetcher instead.
     """
+
     def blocked(*args, **kwargs):
         raise RuntimeError("tests must not use the network; use a fixture or FakeFetcher")
 

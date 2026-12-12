@@ -62,8 +62,17 @@ SCHEMA_V3 = {
         "audience": _nullable_list({"type": "string", "enum": AUDIENCES}),
     },
     "required": [
-        "level", "majors", "min_gpa", "state", "county", "city", "schools",
-        "requirements", "amount", "essay_required", "audience",
+        "level",
+        "majors",
+        "min_gpa",
+        "state",
+        "county",
+        "city",
+        "schools",
+        "requirements",
+        "amount",
+        "essay_required",
+        "audience",
     ],
     "additionalProperties": False,
 }
@@ -114,13 +123,13 @@ Fields:
   A transfer student is not an incoming freshman. null if none of these is stated.
 
 Scholarship listing:
-"""
+"""  # noqa: E501 - the prompt text must never be rewrapped (cache keys)
 
 DEADLINE_RULE = """- deadline: the application deadline as a date in YYYY-MM-DD form, only if the text states one with a
   year (for example "Deadline: March 8, 2027" -> "2027-03-08"). If the text gives several dates, use the
   application deadline, not award, notification, interview or event dates. null if no application
   deadline with a year is stated.
-"""
+"""  # noqa: E501 - the prompt text must never be rewrapped (cache keys)
 
 PROMPT = PROMPT_V3.replace("\nScholarship listing:\n", DEADLINE_RULE + "\nScholarship listing:\n")
 assert PROMPT != PROMPT_V3  # the replace above must have found its anchor

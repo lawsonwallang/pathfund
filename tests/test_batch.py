@@ -6,14 +6,29 @@ import re
 from argparse import Namespace
 
 import pytest
+from test_extraction import (
+    fixed_day,
+    full_run,
+    good_answer,
+    make_gemini,
+    record,
+    status_record,
+    write_all_data,
+)
 
 import extract
 from extraction.base import PROMPT, PROMPT_VERSION, ExtractionFailed, record_text
-from extraction.batch import (BATCH_PROMPT, BATCH_SCHEMA, BatchMismatch, batch_ids, batch_text, batch_version,
-                              make_batches, parse_batch)
+from extraction.batch import (
+    BATCH_PROMPT,
+    BATCH_SCHEMA,
+    BatchMismatch,
+    batch_ids,
+    batch_text,
+    batch_version,
+    make_batches,
+    parse_batch,
+)
 from extraction.cache import Cache, cache_key
-from test_extraction import (fixed_day, full_run, good_answer, make_gemini, record, status_record,
-                             write_all_data)
 
 ID_RE = re.compile(r"^### Listing ID: (R\d+)$", re.MULTILINE)
 
@@ -53,6 +68,7 @@ def sample_of(n):
 
 # --- the wrapper prompt and the answer shape --------------------------------------
 
+
 def test_batch_prompt_contains_the_single_prompt_unchanged():
     assert BATCH_PROMPT.endswith(PROMPT)
     assert BATCH_SCHEMA["items"]["properties"]["answer"]["required"][0] == "level"
@@ -69,15 +85,18 @@ def test_parse_batch_returns_answers_in_order():
     assert [json.loads(a) for a in parse_batch(raw, ["R1", "R2"])] == [{"a": 1}, {"a": 2}]
 
 
-@pytest.mark.parametrize("raw, reason", [
-    ("not json", "not valid JSON"),
-    (json.dumps({"id": "R1", "answer": {}}), "not a JSON array"),
-    (json.dumps([{"id": "R1", "answer": {}}]), "expected 2 items, got 1"),
-    (json.dumps([{"id": "R1", "answer": {}}] * 3), "expected 2 items, got 3"),
-    (json.dumps([{"id": "R2", "answer": {}}, {"id": "R1", "answer": {}}]), "don't match"),
-    (json.dumps([{"id": "R1", "answer": {}}, {"id": "R7", "answer": {}}]), "don't match"),
-    (json.dumps([{"id": "R1", "answer": {}}, {"id": "R2"}]), "no answer"),
-])
+@pytest.mark.parametrize(
+    "raw, reason",
+    [
+        ("not json", "not valid JSON"),
+        (json.dumps({"id": "R1", "answer": {}}), "not a JSON array"),
+        (json.dumps([{"id": "R1", "answer": {}}]), "expected 2 items, got 1"),
+        (json.dumps([{"id": "R1", "answer": {}}] * 3), "expected 2 items, got 3"),
+        (json.dumps([{"id": "R2", "answer": {}}, {"id": "R1", "answer": {}}]), "don't match"),
+        (json.dumps([{"id": "R1", "answer": {}}, {"id": "R7", "answer": {}}]), "don't match"),
+        (json.dumps([{"id": "R1", "answer": {}}, {"id": "R2"}]), "no answer"),
+    ],
+)
 def test_parse_batch_rejects_answers_that_dont_line_up(raw, reason):
     with pytest.raises(BatchMismatch, match=reason):
         parse_batch(raw, ["R1", "R2"])
@@ -95,6 +114,7 @@ def test_gemini_batch_call_sends_the_batch_prompt_and_schema_once():
 
 
 # --- the batch run -------------------------------------------------------------
+
 
 def test_batch_run_sends_one_request_per_batch_and_keeps_order(tmp_path):
     extractor = BatchFake()
@@ -127,8 +147,12 @@ def test_failed_batch_is_not_cached_but_fallback_uses_the_single_cache(tmp_path)
     extract.run_batch_extraction(sample_of(2), BatchFake(bad={1: "oops"}), cache, 5)
     for _, r in sample_of(2):
         assert cache.get(cache_key("gemini:gemini-3.5-flash-lite", record_text(r))) is not None
-        assert cache.get(cache_key("gemini:gemini-3.5-flash-lite", record_text(r),
-                                   prompt_version=batch_version(5))) is None
+        assert (
+            cache.get(
+                cache_key("gemini:gemini-3.5-flash-lite", record_text(r), prompt_version=batch_version(5))
+            )
+            is None
+        )
 
 
 def test_batch_answers_are_cached_apart_from_single_and_other_sizes(tmp_path):
@@ -148,6 +172,7 @@ def test_batch_answers_are_cached_apart_from_single_and_other_sizes(tmp_path):
 
 
 # --- b2: a batch never mixes sources --------------------------------------------
+
 
 def test_make_batches_never_mixes_sources_and_keeps_leftovers_small():
     sources = ["sjcd"] * 8 + ["uhf"] * 5 + ["pvamu"] * 7
@@ -170,6 +195,7 @@ def test_batch_run_sends_same_source_batches_and_returns_sample_order(tmp_path):
 
 
 # --- reusing single-mode answers ---------------------------------------------------
+
 
 def test_reuse_single_takes_single_answers_and_sends_only_the_rest(tmp_path):
     cache = Cache(tmp_path)
@@ -222,12 +248,15 @@ def test_fallback_records_also_stay_within_the_budget(tmp_path):
 
 # --- --all with --batch ---------------------------------------------------------
 
+
 def test_full_run_with_batch_counts_requests_not_records(tmp_path, monkeypatch, capsys):
     write_all_data(tmp_path, {"uhf": [status_record(i) for i in range(1, 13)]})
     extractor = BatchFake()
     ledger = full_run(tmp_path, monkeypatch, extractor, batch=5)
     assert extractor.api_calls == 3 and ledger.used_today() == 3
-    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.batch5-b2.json").read_text())
+    out = json.loads(
+        (tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.batch5-b2.json").read_text()
+    )
     assert len(out["records"]) == 12 and out["prompt_version"] == f"{PROMPT_VERSION}.batch5-b2"
     assert "stopped: finished" in capsys.readouterr().out
 
@@ -248,22 +277,36 @@ def test_dry_run_with_batch_estimates_days_in_requests(tmp_path, monkeypatch, ca
     monkeypatch.setattr(extract, "DATA", tmp_path)
     monkeypatch.setattr(extract, "load_extractor", lambda *a, **k: pytest.fail("no extractor in a dry run"))
     ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
-    extract.run_all(Namespace(model=None, limit=None, dry_run=True, batch=5),
-                    cache=Cache(tmp_path / "llm_cache"), ledger=ledger, config_path=tmp_path / "config.json")
+    extract.run_all(
+        Namespace(model=None, limit=None, dry_run=True, batch=5),
+        cache=Cache(tmp_path / "llm_cache"),
+        ledger=ledger,
+        config_path=tmp_path / "config.json",
+    )
     out = capsys.readouterr().out
     assert "Requests needed: 10 (1 request per up to 5 same-source records)" in out
     assert "Estimated days: 2 for everything" in out  # 10 requests at 9 a day
 
 
 def test_dry_run_counts_batches_per_source_and_single_answers_as_cached(tmp_path, monkeypatch, capsys):
-    write_all_data(tmp_path, {"uhf": [status_record(i) for i in range(1, 8)],
-                              "txstate": [status_record(i, "open") for i in range(8, 11)]})
+    write_all_data(
+        tmp_path,
+        {
+            "uhf": [status_record(i) for i in range(1, 8)],
+            "txstate": [status_record(i, "open") for i in range(8, 11)],
+        },
+    )
     Cache(tmp_path / "llm_cache").put(  # one uhf record already answered in single mode
-        cache_key("gemini:gemini-3.5-flash-lite", record_text(status_record(1))), "{}", "x")
+        cache_key("gemini:gemini-3.5-flash-lite", record_text(status_record(1))), "{}", "x"
+    )
     monkeypatch.setattr(extract, "DATA", tmp_path)
     ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
-    extract.run_all(Namespace(model=None, limit=None, dry_run=True, batch=5),
-                    cache=Cache(tmp_path / "llm_cache"), ledger=ledger, config_path=tmp_path / "config.json")
+    extract.run_all(
+        Namespace(model=None, limit=None, dry_run=True, batch=5),
+        cache=Cache(tmp_path / "llm_cache"),
+        ledger=ledger,
+        config_path=tmp_path / "config.json",
+    )
     out = capsys.readouterr().out
     # uhf: 6 to run -> 2 batches; txstate: 3 -> 1 batch. 9 records in one pile would be 2.
     assert "Requests needed: 3 " in out

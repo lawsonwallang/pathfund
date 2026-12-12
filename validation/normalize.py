@@ -12,8 +12,13 @@ import re
 # canonical name -> other ways it is written. Matching uses school_key(), so case,
 # punctuation, "&" vs "and", "Univ." and a leading "The" don't matter.
 SCHOOL_ALIASES = {
-    "University of Houston": ["UH", "U of H", "Univ. of Houston", "University of Houston Main Campus",
-                              "University of Houston-Main"],
+    "University of Houston": [
+        "UH",
+        "U of H",
+        "Univ. of Houston",
+        "University of Houston Main Campus",
+        "University of Houston-Main",
+    ],
     "University of Houston-Downtown": ["UHD", "UH-Downtown", "UH Downtown"],
     "University of Houston-Clear Lake": ["UHCL", "UH-Clear Lake"],
     "University of Houston-Victoria": ["UHV", "UH-Victoria"],
@@ -35,8 +40,12 @@ SCHOOL_ALIASES = {
 TMCF_MEMBER_SCHOOLS = ["Prairie View A&M University", "Texas Southern University"]
 
 # The UH System campuses: the UH Foundation (source uhf) funds students at all of them.
-UH_SYSTEM = ["University of Houston", "University of Houston-Downtown", "University of Houston-Clear Lake",
-             "University of Houston-Victoria"]
+UH_SYSTEM = [
+    "University of Houston",
+    "University of Houston-Downtown",
+    "University of Houston-Clear Lake",
+    "University of Houston-Victoria",
+]
 
 # Words that aren't a school by themselves ("any major offered by the University").
 # They're dropped from schools and counted in the report; the record may then get its
@@ -48,15 +57,17 @@ def school_key(name):
     """A loose form for matching: "Univ. of Houston" and "university of houston" agree."""
     key = name.lower().replace("&", " and ")
     key = re.sub(r"\buniv\b\.?", "university", key)
-    key = re.sub(r"[-–—/]", " ", key)          # dashes and slashes separate words
-    key = re.sub(r"[^\w\s]", "", key)           # drop other punctuation ("woman's" -> "womans")
+    key = re.sub(r"[-–—/]", " ", key)  # dashes and slashes separate words
+    key = re.sub(r"[^\w\s]", "", key)  # drop other punctuation ("woman's" -> "womans")
     key = re.sub(r"\s+", " ", key).strip()
     return re.sub(r"^the ", "", key)
 
 
-_SCHOOL_LOOKUP = {school_key(alias): canonical
-                  for canonical, aliases in SCHOOL_ALIASES.items()
-                  for alias in [canonical, *aliases]}
+_SCHOOL_LOOKUP = {
+    school_key(alias): canonical
+    for canonical, aliases in SCHOOL_ALIASES.items()
+    for alias in [canonical, *aliases]
+}
 
 
 def canonical_schools(name):
@@ -153,12 +164,14 @@ def normalize_citizenship(text):
 
 # --- counties -----------------------------------------------------------------------
 
+
 def normalize_county(county):
-    """"Bexar County" -> "Bexar", so it matches a student who types "Bexar"."""
+    """ "Bexar County" -> "Bexar", so it matches a student who types "Bexar"."""
     return re.sub(r"\s+county$", "", county.strip(), flags=re.IGNORECASE)
 
 
 # --- one record --------------------------------------------------------------------
+
 
 def is_flagged(flags, field):
     """True if an extraction flag is about this field (e.g. "schools: expected a list ...")."""
@@ -182,8 +195,10 @@ def normalize_eligibility(eligibility, flags, unrecognized=None, generic=None):
         new = normalize_county(county)
         if new != county:
             out["county"], original["county"] = new, county
-    for field, fn in (("schools", lambda v: normalize_schools(v, unrecognized, generic)),
-                      ("majors", normalize_majors)):
+    for field, fn in (
+        ("schools", lambda v: normalize_schools(v, unrecognized, generic)),
+        ("majors", normalize_majors),
+    ):
         value = eligibility.get(field)
         if is_str_list(value) and not is_flagged(flags, field):
             new = fn(value)
