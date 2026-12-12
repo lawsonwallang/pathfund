@@ -8,14 +8,14 @@ Semantic scholarship matching. Describe yourself in plain English and Pathfund r
 
 Milestone 4 of 6 in progress: 5,185 real scholarships scraped from 9 Texas universities and the Thurgood Marshall College Fund (2,608 marked open; the 2,165 from UT Austin, UHD and Texas Southern have no status on their sites).
 
-Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout (95.8% on the tuning set), gemini-3.5-flash-lite, prompt v3.
+Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout (95.8% on the tuning set), gemini-3.5-flash-lite, prompt v3. Prompt v4 adds a deadline field; its accuracy hasn't been measured yet.
 
 | Milestone | What | Status |
 |---|---|---|
 | 1 | Embeddings + cosine similarity search in Python | Done |
 | 2 | Eligibility filtering (hybrid search) | Done |
 | 3 | Store embeddings in PostgreSQL with pgvector | Done |
-| 4 | Scrape real scholarship listings + deduplicate | In progress |
+| 4 | Scrape real listings, extract eligibility with an LLM, validate + deduplicate | In progress |
 | 5 | FastAPI endpoint for search | |
 | 6 | Simple web frontend | |
 
@@ -43,12 +43,18 @@ Each scholarship is converted into an embedding, a list of numbers that represen
 
 Scholarship embeddings are computed once and stored in Postgres. At search time only your profile is embedded, and a single SQL query filters by eligibility and ranks by similarity.
 
-Note: `data/scholarships.json` is placeholder sample data. Real scraped listings are being added in milestone 4 (see Scraping below).
+Note: `data/scholarships.json` is placeholder sample data. Real scraped listings are being added in milestone 4 (see below).
 
-## Scraping (in progress)
+## Milestone 4: scraping, extraction and validation (in progress)
 
-So far it has collected 5,137 scholarships from the University of Houston Foundation, Prairie View A&M, Texas State, UTSA, Sam Houston State, Texas Woman's University, UT Austin, UH-Downtown, Texas Southern and the Thurgood Marshall College Fund (national, for HBCU students), using four adapters: one for every school on the AcademicWorks platform, one for Scholarship Manager (NG Web Solutions) sites, one for TMCF, and one for plain school pages, where an LLM splits each page into individual scholarships.
+So far it has collected 5,185 scholarships from the University of Houston Foundation, Prairie View A&M, Texas State, UTSA, Sam Houston State, Texas Woman's University, UT Austin, UH-Downtown, Texas Southern and the Thurgood Marshall College Fund (national, for HBCU students), using four adapters: one for every school on the AcademicWorks platform, one for Scholarship Manager (NG Web Solutions) sites, one for TMCF, and one for plain school pages, where an LLM splits each page into individual scholarships.
 
 `python scrape.py uhf` scrapes one source from `data/sources.json`. Right now AcademicWorks sites, Scholarship Manager sites, TMCF and plain school pages are supported (plain pages need `GEMINI_API_KEY` for the split). The scraper checks robots.txt, waits between requests, identifies itself as `PathfundBot` with a link to this repo, and caches pages locally. Scraped data stays on your machine; see [data/README.md](data/README.md). Run the tests with `pytest`.
 
-`python extract.py` uses an LLM (Gemini's free tier for now) to read a 20-record sample and pull out structured eligibility fields: level, majors, GPA, location, requirements, amount, essay, and who the award is for. Every answer is validated and flagged if anything looks wrong, and cached so reruns are free. The model is swappable through `extract_config.json`.
+`python extract.py` uses an LLM (Gemini's free tier for now) to pull structured eligibility fields out of each listing: level, majors, GPA, location, requirements, amount, essay, who the award is for and, from prompt v4, the application deadline. Every answer is validated and flagged if anything looks wrong (for example a GPA, amount or deadline that doesn't appear in the text), and cached so reruns are free. The model is swappable through `extract_config.json`.
+
+- **Eval samples** are frozen, hand-labeled record sets scored with `score.py`: `sample_20` (used to tune the prompt), `holdout_15` (never tuned on), and `deadline_15` (UT Austin, UHD and Texas Southern records, labeled for the deadline only).
+- **`--all`** runs the full set a daily budget at a time (450 requests, 90% of the free tier's daily limit), Houston-area sources first. Rerun it each day to continue. Answers from earlier prompt versions are reused, and `--refresh` re-runs chosen sources on the current prompt.
+- **Batch mode** (`--batch N`, several listings per request) was tested and rejected. It scored 89.7% against 93.3% for one listing per request on the holdout, so the full run sends one listing per request.
+
+`python validate_clean.py` turns the extraction output into clean records with no LLM calls. It drops awards that aren't for current university students (high school seniors, incoming freshmen, faculty/staff, community-college-only), awards whose deadline has passed, and failed extractions. It also normalizes school, major and citizenship names, and removes duplicates within and across sources. Every dropped record keeps its reason, and a report shows kept and dropped counts per source.
