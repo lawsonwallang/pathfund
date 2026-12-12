@@ -10,8 +10,8 @@
   {"id": "tmcf", "name": "Thurgood Marshall College Fund", "url": "https://tmcf.org/scholarships/open-scholarships", "platform": "tmcf", "region": "national"},
   {"id": "tsu", "name": "Texas Southern University (school pages)", "url": "https://tsu.edu", "platform": "pages", "region": "houston", "pages": ["https://tsu.edu/academics/colleges-and-schools/jhj-school-of-business/scholarships.php", "https://tsu.edu/academics/colleges-and-schools/honors-college/honors-scholarships/index.php", "https://tsu.edu/academics/colleges-and-schools/tsulaw/financial-aid/external-scholarships.php"]},
 
-  {"id": "uh", "name": "University of Houston scholarships", "url": "https://www.uh.edu/scholarships/", "platform": "generic", "region": "houston"},
-  {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "generic", "region": "houston"},
+  {"id": "uh", "name": "University of Houston scholarships (school pages)", "url": "https://www.uh.edu/scholarships/", "platform": "pages", "region": "houston", "pages": ["https://www.uh.edu/scholarships/"]},
+  {"id": "uh-cs", "name": "University of Houston Computer Science undergraduate scholarships (school pages)", "url": "https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/", "platform": "pages", "region": "houston", "pages": ["https://www.uh.edu/nsm/computer-science/undergraduate/scholarships/"]},
   {"id": "ghcf", "name": "Greater Houston Community Foundation scholarships", "url": "https://www.ghcf.org/scholarships", "platform": "generic", "region": "houston"},
   {"id": "rodeohouston", "name": "RodeoHouston scholarships and grants", "url": "https://www.rodeohouston.com/scholarships-and-grants/", "platform": "generic", "region": "houston"},
   {"id": "thecb", "name": "Texas Higher Education Coordinating Board work-study and scholarships", "url": "https://www.highered.texas.gov/student-financial-aid-programs/work-study-scholarships/", "platform": "generic", "region": "texas"}

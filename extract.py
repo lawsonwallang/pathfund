@@ -347,7 +347,7 @@ ALL_NAME = "all"
 # Full runs use flash-lite (500 requests/day), not the config default (20/day).
 ALL_MODEL = "gemini-3.5-flash-lite"
 # Houston-area sources go first, so they are done even if the run isn't finished.
-HOUSTON_FIRST = ["uhf", "uhd", "tsu", "pvamu", "tmcf"]
+HOUSTON_FIRST = ["uhf", "uh", "uh-cs", "uhd", "tsu", "pvamu", "tmcf"]
 PACIFIC = ZoneInfo("America/Los_Angeles")  # the free-tier daily quota resets at midnight Pacific
 
 
