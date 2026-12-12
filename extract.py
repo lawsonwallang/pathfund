@@ -8,6 +8,7 @@ Usage:
     python extract.py --all --dry-run                 # full run: what would run, and how many days
     python extract.py --all                           # full run: every open/no-status record, a daily budget at a time
     python extract.py --batch 5                       # 5 records per request (works with --sample and --all)
+    python extract.py --all --refresh uhd,tsu         # re-run those sources on the current prompt (no v3 reuse)
 
 A sample run reads the frozen sample data/eval/samples/<sample>.json and writes (all git-ignored, local only):
     data/extracted/<sample>.<model>.<prompt version>.json   the model's answers + validation flags
@@ -36,7 +37,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from extraction import CONFIG_PATH, extractor_settings, load_extractor
-from extraction.base import FIELDS, PROMPT_VERSION, REQUIREMENT_KEYS, DailyQuotaExceeded, ExtractionFailed, record_text
+from extraction.base import (FIELDS, FIELDS_V3, PREVIOUS_VERSION, PROMPT_VERSION, REQUIREMENT_KEYS, SCHEMA_V3,
+                             DailyQuotaExceeded, ExtractionFailed, record_text)
 from extraction.batch import (BATCH_PROMPT, BATCH_SCHEMA, BatchMismatch, batch_ids, batch_text, batch_version,
                               make_batches, parse_batch, run_name_version)
 from extraction.cache import Cache, cache_key
@@ -53,6 +55,9 @@ DATA = Path(__file__).resolve().parent / "data"
 SAMPLES = {
     "sample_20": {"holdout": False},
     "holdout_15": {"holdout": True},
+    # utexas/uhd/tsu (no scraped deadline field), drawn with a fixed seed (stored in the
+    # frozen file). Labeled and scored on deadline only.
+    "deadline_15": {"holdout": True, "fields": ["deadline"]},
 }
 DEFAULT_SAMPLE = "sample_20"
 
@@ -68,19 +73,29 @@ def calls_made(extractor, stats):
     return getattr(extractor, "api_calls", stats["api"] + stats["failed"])
 
 
-def run_extraction(sample, extractor, cache, budget=None, show_cached=True):
+def run_extraction(sample, extractor, cache, budget=None, show_cached=True, reuse_previous=False, refresh=()):
     """Extract (or read from cache) and validate each record. Returns (results, stats).
 
     budget: the most API requests this run may send (retries count). Before each
     uncached record the run stops if a full set of attempts might not fit, so it
     never goes over. None (the sample runs) means no limit.
-    show_cached=False prints a line only for records that go to the API."""
+    show_cached=False prints a line only for records that go to the API.
+    reuse_previous=True (the full run): a record with no current answer but a cached
+    PREVIOUS_VERSION (v3) answer uses that one, marked with its version, instead of
+    paying again. Sources in `refresh` skip that reuse and get current answers."""
     results = []
     stats = Counter()
     start_calls = calls_made(extractor, stats)
     for i, (source, record) in enumerate(sample, 1):
         text = record_text(record)
-        key = cache_key(extractor.name, text)
+        key, version, fields = cache_key(extractor.name, text), PROMPT_VERSION, FIELDS
+        raw = cache.get(key)
+        if raw is None and reuse_previous and source not in refresh:
+            old_key = cache_key(extractor.name, text, PREVIOUS_VERSION, SCHEMA_V3)
+            old = cache.get(old_key)
+            if old is not None:
+                raw, key, version, fields = old, old_key, PREVIOUS_VERSION, FIELDS_V3
+                stats["reused_previous"] += 1
         result = {
             "key": record_key(source, record),
             "source": source,
@@ -88,10 +103,9 @@ def run_extraction(sample, extractor, cache, budget=None, show_cached=True):
             "name": record.get("name"),
             "url": record.get("url"),
             "extractor": extractor.name,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": version,
             "cache_key": key,
         }
-        raw = cache.get(key)
         result["from_cache"] = raw is not None
         if raw is None and budget is not None:
             used = calls_made(extractor, stats) - start_calls
@@ -117,7 +131,7 @@ def run_extraction(sample, extractor, cache, budget=None, show_cached=True):
             stats["api"] += 1
         else:
             stats["cached"] += 1
-        data, flags = validate(raw, text)
+        data, flags = validate(raw, text, fields)
         result["output"] = data
         if data is None:
             result["raw"] = raw  # keep what the model said when it isn't even JSON
@@ -223,12 +237,15 @@ def run_batch_extraction(sample, extractor, cache, size, budget=None, show_cache
     return [r for r in results if r is not None], stats
 
 
-def extract_records(sample, extractor, cache, batch=None, budget=None, show_cached=True, reuse_single=False):
-    """Single mode by default; batch mode when batch (a size >= 2) is given."""
+def extract_records(sample, extractor, cache, batch=None, budget=None, show_cached=True, reuse_single=False,
+                    reuse_previous=False, refresh=()):
+    """Single mode by default; batch mode when batch (a size >= 2) is given.
+    reuse_previous/refresh (v3 reuse) apply to single mode only."""
     if batch:
         return run_batch_extraction(sample, extractor, cache, batch, budget=budget, show_cached=show_cached,
                                     reuse_single=reuse_single)
-    return run_extraction(sample, extractor, cache, budget=budget, show_cached=show_cached)
+    return run_extraction(sample, extractor, cache, budget=budget, show_cached=show_cached,
+                          reuse_previous=reuse_previous, refresh=refresh)
 
 
 def version_label(batch=None):
@@ -236,20 +253,24 @@ def version_label(batch=None):
     return run_name_version(batch) if batch else PROMPT_VERSION
 
 
-def blank_labels():
+def blank_labels(fields=None):
+    """Every field "TODO"; or only `fields` for a sample labeled on a few fields (deadline_15)."""
+    if fields:
+        return {field: TODO for field in fields}
     labels = {field: TODO for field in FIELDS}
     labels["requirements"] = {key: TODO for key in REQUIREMENT_KEYS}
     return labels
 
 
-def labels_file(sample):
+def labels_file(sample, fields=None):
     return {
         "instructions": (
             "Fill in each record's 'labels' by reading its text. Replace every \"TODO\" with the "
             "correct answer, or with null if the text doesn't state it. Use the same values the "
             "model may use: level from community_college / undergraduate / graduate; audience from "
             "current_student / high_school_senior / incoming_freshman / faculty_staff; state as a "
-            "two-letter code. Lists are JSON lists, e.g. [\"undergraduate\"]."
+            "two-letter code; deadline as YYYY-MM-DD, only for an application deadline stated with a "
+            "year in the text (null otherwise). Lists are JSON lists, e.g. [\"undergraduate\"]."
         ),
         "records": [
             {
@@ -261,21 +282,21 @@ def labels_file(sample):
                 "amount_text": r.get("amount_text"),
                 "description": r.get("description"),
                 "extra_fields": r.get("extra_fields") or {},
-                "labels": blank_labels(),
+                "labels": blank_labels(fields),
             }
             for source, r in sample
         ],
     }
 
 
-def write_labels(path, sample):
+def write_labels(path, sample, fields=None):
     """Write the blank labels file, unless one exists: never overwrite hand work."""
     path = Path(path)
     if path.exists():
         print(f"labels: {path} already exists, left untouched")
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(labels_file(sample), indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps(labels_file(sample, fields), indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"labels: wrote {path}")
     return True
 
@@ -410,33 +431,42 @@ def requests_for(per_source, batch=None):
     return sum(math.ceil(n / batch) if batch else n for n in per_source)
 
 
-def plan_all(sample, extractor_name, cache, batch=None):
-    """Per-source counts of records already cached and still to run. In batch
-    mode a record counts as cached if it has a batch answer or (as the full run
-    reuses those) a single-mode answer."""
+def plan_all(sample, extractor_name, cache, batch=None, refresh=()):
+    """Per-source counts: "cached" (a current-version answer), "reused" (a v3 answer
+    the full run will reuse; single mode only, and not for sources in `refresh`) and
+    "to_run". In batch mode a batch answer or a single-mode answer counts as cached."""
     plan = {}
     for source, record in sample:
-        row = plan.setdefault(source, {"cached": 0, "to_run": 0})
+        row = plan.setdefault(source, {"cached": 0, "reused": 0, "to_run": 0})
         text = record_text(record)
         cached = cache.get(cache_key(extractor_name, text)) is not None
         if batch and not cached:
             cached = cache.get(cache_key(extractor_name, text, prompt_version=batch_version(batch))) is not None
-        row["cached" if cached else "to_run"] += 1
+        if cached:
+            row["cached"] += 1
+        elif not batch and source not in refresh and cache.get(
+                cache_key(extractor_name, text, PREVIOUS_VERSION, SCHEMA_V3)) is not None:
+            row["reused"] += 1
+        else:
+            row["to_run"] += 1
     return plan
 
 
 def print_dry_run(counts, plan, budget, left_today, model, batch=None):
     print(f"Dry run: {model}, prompt {version_label(batch)}. No API calls.\n")
-    print(f"  {'source':10} {'total':>6} {'ended':>6} {'empty':>6} {'eligible':>9} {'cached':>7} {'to run':>7}")
+    print(f"  {'source':10} {'total':>6} {'ended':>6} {'empty':>6} {'eligible':>9} {'cached':>7} "
+          f"{PREVIOUS_VERSION + ' reuse':>9} {'to run':>7}")
     totals = Counter()
     for source, c in counts.items():
-        p = plan.get(source, {"cached": 0, "to_run": 0})
+        p = plan.get(source, {"cached": 0, "reused": 0, "to_run": 0})
         mark = "*" if source in HOUSTON_FIRST else " "
         print(f"{mark} {source:10} {c['total']:6} {c['ended']:6} {c['empty']:6} {c['eligible']:9} "
-              f"{p['cached']:7} {p['to_run']:7}")
+              f"{p['cached']:7} {p['reused']:9} {p['to_run']:7}")
         totals.update({**c, **p})
     print(f"  {'TOTAL':10} {totals['total']:6} {totals['ended']:6} {totals['empty']:6} {totals['eligible']:9} "
-          f"{totals['cached']:7} {totals['to_run']:7}")
+          f"{totals['cached']:7} {totals['reused']:9} {totals['to_run']:7}")
+    print(f"  cached = {PROMPT_VERSION} answer; {PREVIOUS_VERSION} reuse = an earlier {PREVIOUS_VERSION} answer "
+          f"is used as is (no deadline field); --refresh SOURCES re-runs those on {PROMPT_VERSION}")
     to_run = [p["to_run"] for p in plan.values()]
     houston = [plan[s]["to_run"] for s in HOUSTON_FIRST if s in plan]
     print(f"  * Houston-area, run first\n")
@@ -469,8 +499,8 @@ def print_all_summary(results, counts, stats, used, budget, left_after, out_path
           f"{totals['flagged']:8} {totals['remaining']:10}")
     reason = ("daily budget reached" if stats["stopped_on_budget"] else
               "daily quota error from Google" if stats["stopped_on_daily_quota"] else "finished")
-    print(f"  this run: {used} API requests ({stats['api']} records answered, {stats['cached']} from cache); "
-          f"stopped: {reason}")
+    print(f"  this run: {used} API requests ({stats['api']} records answered, {stats['cached']} from cache, "
+          f"{stats['reused_previous']} of them {PREVIOUS_VERSION} answers reused); stopped: {reason}")
     if batch:
         print(f"  batches: {stats['batches']} ok, {stats['batches_failed']} fell back to single mode "
               f"({stats['fallback_api']} records answered by single calls, {stats['fallback_cached']} from cache); "
@@ -490,21 +520,27 @@ def run_all(args, cache=None, ledger=None, config_path=CONFIG_PATH):
     left_today = max(0, budget - ledger.used_today())
 
     batch = getattr(args, "batch", None)
+    refresh = set(getattr(args, "refresh", None) or ())
     sample, counts = all_records()
+    unknown = refresh - set(counts)
+    if unknown:
+        raise SystemExit(f"--refresh: no scraped records for {', '.join(sorted(unknown))} "
+                         f"(sources: {', '.join(counts)})")
     if args.limit:
         sample = sample[: args.limit]
     if args.dry_run:
         # No extractor is built, so .env is never read and nothing is sent.
         name = f"{config['provider']}:{model}"
-        print_dry_run(counts, plan_all(sample, name, cache, batch), budget, left_today, model, batch)
+        print_dry_run(counts, plan_all(sample, name, cache, batch, refresh), budget, left_today, model, batch)
         return
 
     extractor = load_extractor(model, config_path=config_path)
     before = calls_made(extractor, Counter())
     try:
-        # reuse_single: a record answered by an earlier single-mode run isn't paid for again.
+        # Nothing already paid for is paid for again: reuse_single (batch mode) takes single-mode
+        # answers, reuse_previous (single mode) takes v3 answers, except for --refresh sources.
         results, stats = extract_records(sample, extractor, cache, batch, budget=left_today, show_cached=False,
-                                         reuse_single=True)
+                                         reuse_single=True, reuse_previous=True, refresh=refresh)
     finally:
         used = calls_made(extractor, Counter()) - before
         ledger.add(used)  # record what was spent even if the run crashed
@@ -526,7 +562,12 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="with --all: show what would run, call nothing")
     parser.add_argument("--batch", type=int, metavar="N",
                         help="send N records per request (N >= 2); failed batches fall back to single mode")
+    parser.add_argument("--refresh", type=lambda s: [x.strip() for x in s.split(",") if x.strip()],
+                        metavar="SOURCES", help=f"with --all: re-run these sources (e.g. uhd,tsu) on "
+                        f"{PROMPT_VERSION} instead of reusing their {PREVIOUS_VERSION} answers")
     args = parser.parse_args()
+    if args.refresh and not args.all:
+        parser.error("--refresh only works with --all")
     if args.batch is not None and args.batch < 2:
         parser.error("--batch needs N >= 2 (single mode is the default; leave --batch out for it)")
     if args.all and args.sample:
@@ -538,7 +579,7 @@ def main():
     args.sample = args.sample or DEFAULT_SAMPLE
 
     sample = load_sample(args.sample)
-    write_labels(labels_path(args.sample), sample)
+    write_labels(labels_path(args.sample), sample, SAMPLES[args.sample].get("fields"))
 
     # The holdout check comes before the extractor exists, so a blocked run
     # never reads the API key or calls the API.

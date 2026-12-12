@@ -1,9 +1,9 @@
 """Clean the full-run extraction: drop what Pathfund doesn't show, normalize values, dedupe.
 
 Usage:
-    python validate_clean.py                      # data/extracted/all.gemini-3.5-flash-lite.v3.json
+    python validate_clean.py                      # data/extracted/all.gemini-3.5-flash-lite.<current prompt>.json
     python validate_clean.py --today 2027-01-15   # judge deadlines as of another date
-    python validate_clean.py --extracted PATH     # another extraction file
+    python validate_clean.py --extracted data/extracted/all.gemini-3.5-flash-lite.v3.json   # an older run
 
 Reads the extraction file plus data/scraped/<source>.json (joined on "<source>:<url>"),
 makes no LLM calls, and writes (all git-ignored, local only):
@@ -86,7 +86,7 @@ def clean(extracted, scraped_by_key, today, source_order):
             dropped.append(record)
             continue
         record = base_record(result, scraped)
-        deadline, deadline_source, note = resolve_deadline(scraped, record["eligibility"])
+        deadline, deadline_source, note = resolve_deadline(scraped, record["eligibility"], record["flags"])
         record["deadline"] = deadline.isoformat() if deadline else None
         record["deadline_source"] = deadline_source
         if note:

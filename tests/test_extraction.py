@@ -37,6 +37,7 @@ def good_answer(**overrides):
         "amount": 1500,
         "essay_required": None,
         "audience": ["current_student"],
+        "deadline": None,
     }
     answer.update(overrides)
     return answer
@@ -629,11 +630,11 @@ def test_full_run_writes_all_file_with_flags_and_never_touches_samples(tmp_path,
     write_all_data(tmp_path, {"uhf": [status_record(1)], "txstate": [status_record(2, "open")]})
     extractor = CountingExtractor(answer=good_answer(state="Texas"))  # a bad state: flagged, not fixed
     full_run(tmp_path, monkeypatch, extractor)
-    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
     assert [r["source"] for r in out["records"]] == ["uhf", "txstate"]
     assert all(any(f.startswith("state") for f in r["flags"]) for r in out["records"])
     assert sorted(p.name for p in (tmp_path / "extracted").iterdir()) == [
-        "all.gemini-3.5-flash-lite.v3.json", "usage.json"]
+        f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json", "usage.json"]
     assert not (tmp_path / "labels").exists() and not (tmp_path / "eval").exists()
     assert "stopped: finished" in capsys.readouterr().out
 
@@ -653,7 +654,7 @@ def test_full_run_stops_at_the_budget_and_continues_the_next_day(tmp_path, monke
     next_day = CountingExtractor(max_attempts=2)
     full_run(tmp_path, monkeypatch, next_day, day=11)
     assert next_day.api_calls == 6  # the cache answers the first 8
-    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
     assert len(out["records"]) == 14
     assert "stopped: finished" in capsys.readouterr().out
 
@@ -661,7 +662,7 @@ def test_full_run_stops_at_the_budget_and_continues_the_next_day(tmp_path, monke
 def test_failed_records_are_kept_flagged_and_retried_next_run(tmp_path, monkeypatch):
     write_all_data(tmp_path, {"uhf": [status_record(1)]})
     full_run(tmp_path, monkeypatch, CountingExtractor(answer=ExtractionFailed("503 UNAVAILABLE")))
-    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.json").read_text())
     assert out["records"][0]["output"] is None and "extraction_failed" in out["records"][0]["flags"][0]
     retry = CountingExtractor()
     full_run(tmp_path, monkeypatch, retry, day=11)
@@ -686,8 +687,8 @@ def test_dry_run_never_builds_an_extractor(tmp_path, monkeypatch, capsys):
     assert "* uhf" in out and "txstate" in out
     lines = {line.split()[1] if line.startswith("*") else line.split()[0]: line.split()
              for line in out.splitlines() if line.strip()}
-    assert lines["uhf"][-2:] == ["1", "0"]       # 1 cached, 0 to run
-    assert lines["txstate"][-2:] == ["0", "22"]  # 22 to run
+    assert lines["uhf"][-3:] == ["1", "0", "0"]       # 1 cached, 0 v3 reuse, 0 to run
+    assert lines["txstate"][-3:] == ["0", "0", "22"]  # 22 to run
     assert "Estimated days: 3 for everything" in out  # 22 at 9 a day
     assert not (tmp_path / "extracted").exists()  # nothing written, no usage recorded
 
@@ -699,3 +700,170 @@ def test_dry_run_and_all_flags_are_checked(monkeypatch):
     monkeypatch.setattr("sys.argv", ["extract.py", "--all", "--sample", "sample_20"])
     with pytest.raises(SystemExit):
         extract.main()
+
+
+# --- prompt v4: deadline, v3 reuse, --refresh ---------------------------------------------
+
+from extraction.base import (DEADLINE_RULE, FIELDS_V3, PREVIOUS_VERSION, PROMPT_V3,  # noqa: E402
+                             SCHEMA_V3)
+
+V3_KEY_OF_PINNED_TEXT = "59b57997cd22ab7c17a4f50df2cef239e9b5967630ff42ac3091f3fcc8c88e76"
+
+
+def test_v3_cache_key_is_unchanged():
+    # Computed with the committed v3 code before v4 existed. If this fails, every v3
+    # answer in data/llm_cache/ would be lost to the full run's reuse.
+    assert cache_key("gemini:gemini-3.5-flash-lite", "Name: Sample: Pinned Award",
+                     PREVIOUS_VERSION, SCHEMA_V3) == V3_KEY_OF_PINNED_TEXT
+
+
+def test_v4_is_v3_plus_deadline():
+    assert PROMPT_VERSION == "v4" and PREVIOUS_VERSION == "v3"
+    assert FIELDS == FIELDS_V3 + ["deadline"] and "deadline" not in SCHEMA_V3["properties"]
+    assert SCHEMA["properties"]["deadline"] == {"type": ["string", "null"]}
+    assert PROMPT == PROMPT_V3.replace("\nScholarship listing:\n", DEADLINE_RULE + "\nScholarship listing:\n")
+    assert cache_key("m", "t") != cache_key("m", "t", PREVIOUS_VERSION, SCHEMA_V3)
+
+
+DEADLINE_TEXT = "Name: Sample: Award\n\nDescription:\nSample: Deadline: March 8, 2027."
+
+
+def deadline_flags(deadline, text=DEADLINE_TEXT):
+    return [f for f in validate(json.dumps(good_answer(min_gpa=None, amount=None, deadline=deadline)), text)[1]
+            if f.startswith("deadline")]
+
+
+def test_deadline_in_text_has_no_flag():
+    assert deadline_flags("2027-03-08") == [] and deadline_flags(None) == []
+
+
+@pytest.mark.parametrize("bad", ["March 8, 2027", "2027-3-8", "2027-02-30", "08/03/2027", 20270308])
+def test_deadline_must_be_a_real_iso_date(bad):
+    assert deadline_flags(bad) and ("YYYY-MM-DD" in deadline_flags(bad)[0] or "a string" in deadline_flags(bad)[0])
+
+
+def test_deadline_year_and_day_must_appear_in_text():
+    assert deadline_flags("2028-03-08") == ["deadline: 2028-03-08 year not found in text"]
+    assert deadline_flags("2027-03-09") == ["deadline: 2027-03-09 day not found in text"]
+    assert deadline_flags("2026-03-09") == ["deadline: 2026-03-09 year and day not found in text"]
+    assert deadline_flags("2027-04-08") == []  # the month isn't checked: it is usually a word
+
+
+def test_v3_answer_is_checked_against_v3_fields():
+    v3_answer = json.dumps({k: v for k, v in good_answer().items() if k != "deadline"})
+    assert validate(v3_answer, SAMPLE_TEXT, FIELDS_V3)[1] == []
+    assert validate(v3_answer, SAMPLE_TEXT)[1] == ["missing fields: deadline"]
+
+
+def put_v3_answer(cache, name, record_):
+    v3_answer = {k: v for k, v in good_answer().items() if k != "deadline"}
+    cache.put(cache_key(name, record_text(record_), PREVIOUS_VERSION, SCHEMA_V3), json.dumps(v3_answer), name,
+              prompt_version=PREVIOUS_VERSION)
+
+
+def test_full_run_reuses_v3_answers_and_sends_the_rest(tmp_path):
+    cache, extractor = Cache(tmp_path), CountingExtractor()
+    sample = [("uhd", record(1)), ("uhd", record(2))]
+    put_v3_answer(cache, extractor.name, record(1))
+    results, stats = extract.run_extraction(sample, extractor, cache, reuse_previous=True)
+    assert extractor.api_calls == 1 and stats["reused_previous"] == 1
+    assert [r["prompt_version"] for r in results] == ["v3", "v4"]
+    assert not any(f.startswith("missing") for f in results[0]["flags"])  # judged as a v3 answer
+
+
+def test_refresh_sources_skip_v3_reuse(tmp_path):
+    cache, extractor = Cache(tmp_path), CountingExtractor()
+    put_v3_answer(cache, extractor.name, record(1))
+    results, stats = extract.run_extraction([("uhd", record(1))], extractor, cache, reuse_previous=True,
+                                            refresh={"uhd"})
+    assert extractor.api_calls == 1 and results[0]["prompt_version"] == "v4" and not stats["reused_previous"]
+
+
+def test_sample_runs_never_reuse_v3(tmp_path):
+    cache, extractor = Cache(tmp_path), CountingExtractor()
+    put_v3_answer(cache, extractor.name, record(1))
+    extract.run_extraction([("uhf", record(1))], extractor, cache)
+    assert extractor.api_calls == 1
+
+
+def test_full_run_refresh_and_dry_run_columns(tmp_path, monkeypatch, capsys):
+    write_all_data(tmp_path, {"uhd": [status_record(1), status_record(2)], "txstate": [status_record(3, "open")]})
+    cache = Cache(tmp_path / "llm_cache")
+    for n in (1, 3):
+        put_v3_answer(cache, "gemini:gemini-3.5-flash-lite", status_record(n, "open" if n == 3 else None))
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+    ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
+
+    def dry(refresh):
+        extract.run_all(Namespace(model=None, limit=None, dry_run=True, refresh=refresh), cache=cache,
+                        ledger=ledger, config_path=tmp_path / "config.json")
+        out = capsys.readouterr().out
+        return {line.split()[1] if line.startswith("*") else line.split()[0]: line.split()[-3:]
+                for line in out.splitlines() if line.strip()}
+
+    assert dry(None)["uhd"] == ["0", "1", "1"]       # cached, v3 reuse, to run
+    assert dry(["uhd"])["uhd"] == ["0", "0", "2"]    # refreshed: both run on v4
+    assert dry(["uhd"])["txstate"] == ["0", "1", "0"]
+    with pytest.raises(SystemExit, match="--refresh: no scraped records for nope"):
+        dry(["nope"])
+
+
+def test_refresh_needs_all(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["extract.py", "--refresh", "uhd"])
+    with pytest.raises(SystemExit):
+        extract.main()
+
+
+def test_deadline_15_is_a_deadline_only_holdout(tmp_path):
+    assert extract.SAMPLES["deadline_15"] == {"holdout": True, "fields": ["deadline"]}
+    path = tmp_path / "labels.json"
+    extract.write_labels(path, frozen_sample(2), ["deadline"])
+    records = json.loads(path.read_text())["records"]
+    assert [r["labels"] for r in records] == [{"deadline": "TODO"}, {"deadline": "TODO"}]
+    assert extract.holdout_blocked("deadline_15", path)  # TODO left: the model won't run yet
+
+
+# --- deadline check: numeric dates and two-digit years ---------------------------------
+
+def text_with(sentence):
+    return f"Name: Sample: Award\n\nDescription:\nSample: {sentence}"
+
+
+@pytest.mark.parametrize("sentence, deadline", [
+    ("APPLICATION DEADLINE - 10/1/26 at 11:59pm", "2026-10-01"),     # two-digit year, month first
+    ("Deadline: 10/01/2026", "2026-10-01"),                          # zero-padded, four-digit year
+    ("Deadline: 1/31/27", "2027-01-31"),
+    ("Deadline: 31/01/2027", "2027-01-31"),                          # day first
+    ("Deadline: 10-1-26", "2026-10-01"),                             # dashes
+    ("Deadline: 10.1.26", "2026-10-01"),                             # dots
+    ("Deadline: 2027-01-31", "2027-01-31"),                          # ISO in the text
+    ("Apply by October 1, '26", "2026-10-01"),                       # month name, two-digit year
+    ("Apply by Oct. 1st 26", "2026-10-01"),
+    ("Deadline: March 8, 2027", "2027-03-08"),                       # the old rule still works
+])
+def test_deadline_written_as_a_date_has_no_flag(sentence, deadline):
+    assert deadline_flags(deadline, text_with(sentence)) == []
+
+
+@pytest.mark.parametrize("sentence, deadline", [
+    ("APPLICATION DEADLINE - 10/1/26", "2026-10-02"),          # different day
+    ("APPLICATION DEADLINE - 10/1/26", "2027-10-01"),          # different year
+    ("APPLICATION DEADLINE - 10/1/26", "2026-11-01"),          # different month, day not in text either
+    ("Complete 26 credit hours. Deadline: October 1.", "2026-10-01"),  # a stray 26 is not a year
+    ("Spring 26 term. Apply early.", "2026-03-26"),            # no date written at all
+    ("Deadline: 13/13/26", "2026-01-13"),                      # not a real date in either order
+])
+def test_deadline_not_written_in_the_text_is_still_flagged(sentence, deadline):
+    flags = deadline_flags(deadline, text_with(sentence))
+    assert flags and "not found in text" in flags[0]
+
+
+def test_ambiguous_numeric_date_accepts_both_readings():
+    # "10/1/26" is Oct 1 in US order, Jan 10 day first; the check can't tell, so it accepts either.
+    assert deadline_flags("2026-01-10", text_with("Deadline: 10/1/26")) == []
+
+
+def test_the_deadline_15_two_digit_year_case():
+    # deadline_15 #2: the correct answer used to be flagged "year not found in text".
+    sentence = "SPRING 2027 APPLICATION DEADLINE (fall 2027 abroad) - 10/1/26 at 11:59pm"
+    assert deadline_flags("2026-10-01", text_with(sentence)) == []

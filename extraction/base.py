@@ -5,13 +5,18 @@ Any provider (Gemini now, maybe Ollama later) gets the same prompt and the same
 schema, so their answers can be compared and validated the same way.
 """
 
+import copy
 from typing import Protocol
 
 # Bump this whenever PROMPT or SCHEMA changes. It is part of the cache key, so a
 # new version means fresh answers instead of old answers to a different question.
 # v2: audience enrollment signals, college-only GPA, institutions-only schools.
 # v3: GPA is high school only when the text says so; never infer level from the type of school.
-PROMPT_VERSION = "v3"
+# v4: v3 plus a "deadline" field (application deadline as YYYY-MM-DD).
+PROMPT_VERSION = "v4"
+# The full run reuses v3 answers it already paid for (see extract.py); these rebuild
+# their exact cache keys and check them against the v3 field list.
+PREVIOUS_VERSION = "v3"
 
 LEVELS = ["community_college", "undergraduate", "graduate"]
 AUDIENCES = ["current_student", "high_school_senior", "incoming_freshman", "faculty_staff"]
@@ -30,7 +35,8 @@ REQUIREMENT_KEYS = ["first_gen", "gender", "citizenship", "other"]
 
 # The fixed shape of one answer, written as JSON Schema. Gemini is told to follow
 # it exactly (structured output), and validate.py checks it again afterwards.
-SCHEMA = {
+# SCHEMA_V3 must never change: it is part of every v3 answer's cache key.
+SCHEMA_V3 = {
     "type": "object",
     "properties": {
         "level": _nullable_list({"type": "string", "enum": LEVELS}),
@@ -61,10 +67,17 @@ SCHEMA = {
     ],
     "additionalProperties": False,
 }
+FIELDS_V3 = list(SCHEMA_V3["required"])
+
+# v4 = v3 plus "deadline", added last so the answer's other fields keep their order.
+SCHEMA = copy.deepcopy(SCHEMA_V3)
+SCHEMA["properties"]["deadline"] = _nullable("string")
+SCHEMA["required"].append("deadline")
 
 FIELDS = SCHEMA["required"]
 
-PROMPT = """You read the listing text of one scholarship and report its eligibility facts as JSON.
+# PROMPT_V3 must never change either (kept for reference and tests); PROMPT adds the deadline rule.
+PROMPT_V3 = """You read the listing text of one scholarship and report its eligibility facts as JSON.
 
 The most important rule: use only what the text states. If something is not stated, return null.
 Never guess, and never infer from the scholarship's name, the school hosting the listing, or what is typical.
@@ -102,6 +115,15 @@ Fields:
 
 Scholarship listing:
 """
+
+DEADLINE_RULE = """- deadline: the application deadline as a date in YYYY-MM-DD form, only if the text states one with a
+  year (for example "Deadline: March 8, 2027" -> "2027-03-08"). If the text gives several dates, use the
+  application deadline, not award, notification, interview or event dates. null if no application
+  deadline with a year is stated.
+"""
+
+PROMPT = PROMPT_V3.replace("\nScholarship listing:\n", DEADLINE_RULE + "\nScholarship listing:\n")
+assert PROMPT != PROMPT_V3  # the replace above must have found its anchor
 
 
 def record_text(record):

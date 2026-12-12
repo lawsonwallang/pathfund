@@ -301,3 +301,27 @@ def test_missing_extraction_file_is_a_clear_error_and_writes_nothing(tmp_path):
     with pytest.raises(SystemExit, match="extract.py --all"):
         validate_clean.run(tmp_path / "nope.json", data_dir=tmp_path, today=TODAY)
     assert not (tmp_path / "clean").exists()
+
+
+# --- the model's deadline (prompt v4) ------------------------------------------------
+
+def test_model_deadline_is_used_after_the_scraped_field_and_before_text():
+    text = {"description": "Sample: Deadline: March 8, 2027"}
+    assert resolve_deadline({"deadline": "2027-02-01", **text}, eligibility(deadline="2027-03-08"))[:2] == (
+        date(2027, 2, 1), "scraped")
+    assert resolve_deadline(text, eligibility(deadline="2027-03-09"))[:2] == (date(2027, 3, 9), "extracted")
+
+
+def test_flagged_model_deadline_is_not_used_and_is_noted():
+    text = {"description": "Sample: Deadline: March 8, 2027"}
+    flags = ["deadline: 2026-01-09 year and day not found in text"]
+    deadline, source, note = resolve_deadline(text, eligibility(deadline="2026-01-09"), flags)
+    assert (deadline, source) == (date(2027, 3, 8), "text")  # falls through to the text
+    assert "model deadline '2026-01-09' not used: flagged" in note
+
+
+def test_flagged_model_deadline_never_drops_a_record():
+    record = scraped(1, description="Sample: no dates.")
+    kept, _, _ = one(record, output=eligibility(deadline="2020-01-01"),
+                     flags=["deadline: 2020-01-01 year and day not found in text"])
+    assert kept and kept[0]["deadline"] is None

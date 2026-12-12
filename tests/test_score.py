@@ -159,3 +159,49 @@ def test_todo_labels_are_refused(tmp_path):
     path.write_text(json.dumps({"records": [record]}))
     with pytest.raises(SystemExit, match="TODO"):
         score.load_labels(path)
+
+
+# --- deadline (prompt v4) ----------------------------------------------------------
+
+def test_deadline_is_scored_when_the_answer_has_it():
+    labels = by_key(labeled(1, deadline="2027-03-08"), labeled(2, deadline=None))
+    answers = {k: answer(deadline=d) for k, d in zip(labels, ["2027-03-08", "2027-04-01"])}
+    result = score.score_model(labels, answers)
+    assert result["fields"]["deadline"] == {"total": 2, "correct": 1, "guess": 1}
+
+
+def test_runs_without_a_deadline_key_are_not_scored_on_it():
+    labels = by_key(labeled(1, deadline="2027-03-08"))
+    result = score.score_model(labels, {k: answer() for k in labels})  # a v3 answer: no deadline key
+    assert result["fields"]["deadline"]["total"] == 0
+    assert score.overall(result["fields"]) == (13, 13)
+
+
+def test_head_to_head_adds_a_shared_fields_row_when_a_run_lacks_deadline():
+    labels = by_key(labeled(1, deadline="2027-03-08"))
+    table = score.head_to_head(labels, {"v3": {k: answer() for k in labels},
+                                        "v4": {k: answer(deadline="2027-03-09") for k in labels}})
+    shared = next(line for line in table.splitlines() if "OVERALL (13 shared)" in line)
+    assert shared.split()[-2:] == ["100.0%", "100.0%"]
+    overall_row = next(line for line in table.splitlines() if line.strip().startswith("OVERALL ") and "shared" not in line)
+    assert overall_row.split()[-1] == "92.9%"  # v4: 13 of 14
+
+
+def test_drafted_note_counts_ai_drafted_labels(tmp_path):
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps({"records": [{**labeled(1), "ai_drafted": ["deadline"]}, labeled(2)]}))
+    assert "deadline on 1 records" in score.drafted_note(path)
+    path.write_text(json.dumps({"records": [labeled(1)]}))
+    assert score.drafted_note(path) is None
+
+
+def test_deadline_only_labels_are_scored_on_deadline_alone():
+    deadline_only = [{**labeled(n), "labels": {"deadline": d}} for n, d in ((1, "2027-03-08"), (2, None))]
+    labels = by_key(*deadline_only)
+    answers = {k: answer(deadline=d, level=["graduate"]) for k, d in zip(labels, ["2027-03-08", None])}
+    result = score.score_model(labels, answers)
+    assert {f: c["total"] for f, c in result["fields"].items() if c["total"]} == {"deadline": 2}
+    assert score.overall(result["fields"]) == (2, 2)  # the wrong level isn't labeled, so not counted
+    assert result["scored"] == 2 and result["others"] == []
+    report = score.format_report("v4", result)
+    assert "2 records scored" in report and "requirements.other" not in report and "level" not in report

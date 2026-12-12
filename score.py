@@ -36,7 +36,21 @@ SCORED_FIELDS = [
     "state", "county", "city",
     "essay_required",
     "requirements.first_gen", "requirements.gender", "requirements.citizenship",
+    "deadline",  # from prompt v4; runs whose answers have no deadline key aren't scored on it
 ]
+
+
+def has_field(answer, field):
+    """False when the answer has no such key at all (an older prompt version didn't ask)."""
+    return field.startswith("requirements.") or field in answer
+
+
+def is_labeled(labels, field):
+    """False when the labels don't include this field: a sample labeled on a few fields
+    (deadline_15 has only "deadline") is scored on those alone."""
+    if field.startswith("requirements."):
+        return field.split(".", 1)[1] in (labels.get("requirements") or {})
+    return field in labels
 
 
 def get_field(answer, field):
@@ -115,6 +129,7 @@ def score_model(labels, answers, keys=None):
     keys = list(labels) if keys is None else keys
     fields = {f: Counter() for f in SCORED_FIELDS}
     disagreements, others, skipped = [], [], []
+    scored = 0
     for key in keys:
         record = labels[key]
         answer = answers.get(key)
@@ -122,7 +137,10 @@ def score_model(labels, answers, keys=None):
             skipped.append(record["name"])
             continue
         diffs = []
+        scored += 1
         for field in SCORED_FIELDS:
+            if not has_field(answer, field) or not is_labeled(record["labels"], field):
+                continue  # not asked by this run's prompt, or not labeled: neither right nor wrong
             label_value, model_value = get_field(record["labels"], field), get_field(answer, field)
             kind = compare_field(label_value, model_value)
             fields[field]["total"] += 1
@@ -131,13 +149,15 @@ def score_model(labels, answers, keys=None):
             else:
                 fields[field][kind] += 1
                 diffs.append({"field": field, "label": label_value, "model": model_value, "kind": kind})
-        others.append({"name": record["name"],
-                       "label": get_field(record["labels"], "requirements.other"),
-                       "model": get_field(answer, "requirements.other")})
+        if is_labeled(record["labels"], "requirements.other"):
+            others.append({"name": record["name"],
+                           "label": get_field(record["labels"], "requirements.other"),
+                           "model": get_field(answer, "requirements.other")})
         if diffs:
             disagreements.append({"name": record["name"], "url": record["url"],
                                   "text": record_text(record), "diffs": diffs})
-    return {"fields": fields, "disagreements": disagreements, "others": others, "skipped": skipped}
+    return {"fields": fields, "disagreements": disagreements, "others": others, "skipped": skipped,
+            "scored": scored}
 
 
 def overall(fields):
@@ -153,6 +173,8 @@ def pct(correct, total):
 def field_table(fields):
     lines = [f"  {'field':<26}{'correct':>9}{'acc':>8}{'guess':>7}{'miss':>6}{'diff':>6}"]
     for field, c in fields.items():
+        if not c["total"]:
+            continue  # not asked by this run's prompt, or not labeled in this sample
         lines.append(f"  {field:<26}{c['correct']:>4}/{c['total']:<4}{pct(c['correct'], c['total']):>8}"
                      f"{c['guess']:>7}{c['miss']:>6}{c['different']:>6}")
     correct, total = overall(fields)
@@ -168,7 +190,7 @@ def show(value):
 
 
 def format_report(model, result):
-    scored = len(result["others"])
+    scored = result["scored"]
     out = [f"=== {model}: {scored} records scored ===", field_table(result["fields"])]
     if result["skipped"]:
         out.append(f"  not answered (skipped): {', '.join(result['skipped'])}")
@@ -183,7 +205,8 @@ def format_report(model, result):
             out.append(f"  -> {diff['field']} ({diff['kind']}): label={show(diff['label'])}  "
                        f"model={show(diff['model'])}")
 
-    out.append(f"\n--- {model}: requirements.other, side by side (not scored) ---")
+    if result["others"]:  # a deadline-only sample has no requirements.other labels
+        out.append(f"\n--- {model}: requirements.other, side by side (not scored) ---")
     for o in result["others"]:
         out.append(f"\n  {o['name']}\n    label: {show(o['label'])}\n    model: {show(o['model'])}")
     return "\n".join(out)
@@ -193,7 +216,7 @@ def head_to_head(labels, answers_by_model):
     """Per-field accuracy for every model on only the records all of them answered."""
     shared = [k for k in labels if all(k in answers for answers in answers_by_model.values())]
     results = {m: score_model(labels, a, shared) for m, a in answers_by_model.items()}
-    width = max(len(m) for m in results) + 2
+    width = max(max(len(m) for m in results), len("100.0%")) + 2  # wide enough for a short run name too
     lines = [f"=== head-to-head on the {len(shared)} records every model answered ===",
              f"  {'field':<26}" + "".join(f"{m:>{width}}" for m in results)]
     for field in SCORED_FIELDS:
@@ -201,7 +224,25 @@ def head_to_head(labels, answers_by_model):
                         for r in results.values())
         lines.append(f"  {field:<26}{cells}")
     lines.append(f"  {'OVERALL':<26}" + "".join(f"{pct(*overall(r['fields'])):>{width}}" for r in results.values()))
+    # When some run wasn't asked a field (v3 has no deadline), OVERALL covers different
+    # fields per run; this row uses only the fields every run was scored on.
+    shared_fields = [f for f in SCORED_FIELDS if all(r["fields"][f]["total"] for r in results.values())]
+    if len(shared_fields) < len(SCORED_FIELDS):
+        label = f"OVERALL ({len(shared_fields)} shared)"
+        lines.append(f"  {label:<26}" + "".join(
+            f"{pct(*overall({f: r['fields'][f] for f in shared_fields})):>{width}}" for r in results.values()))
     return "\n".join(lines)
+
+
+def drafted_note(path):
+    """A reminder while any label is still AI-drafted (an "ai_drafted" list on the record)."""
+    records = json.loads(Path(path).read_text(encoding="utf-8"))["records"]
+    fields = Counter(f for r in records for f in r.get("ai_drafted") or [])
+    if not fields:
+        return None
+    return ("note: AI-drafted labels not yet reviewed: "
+            + ", ".join(f"{f} on {n} records" for f, n in fields.items())
+            + " (remove \"ai_drafted\" from a record once you've checked it)")
 
 
 def main():
@@ -211,7 +252,11 @@ def main():
     parser.add_argument("--sample", default=DEFAULT_SAMPLE, help="which sample (default sample_20)")
     args = parser.parse_args()
 
-    labels = load_labels(DATA / "labels" / f"{args.sample}_labels.json")
+    labels_path = DATA / "labels" / f"{args.sample}_labels.json"
+    labels = load_labels(labels_path)
+    note = drafted_note(labels_path)
+    if note:
+        print(note + "\n")
     answers_by_model = {m: load_answers(m, sample=args.sample) for m in args.models}
     for model, answers in answers_by_model.items():
         print(format_report(model, score_model(labels, answers)))

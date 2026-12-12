@@ -227,8 +227,8 @@ def test_full_run_with_batch_counts_requests_not_records(tmp_path, monkeypatch, 
     extractor = BatchFake()
     ledger = full_run(tmp_path, monkeypatch, extractor, batch=5)
     assert extractor.api_calls == 3 and ledger.used_today() == 3
-    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.batch5-b2.json").read_text())
-    assert len(out["records"]) == 12 and out["prompt_version"] == "v3.batch5-b2"
+    out = json.loads((tmp_path / "extracted" / f"all.gemini-3.5-flash-lite.{PROMPT_VERSION}.batch5-b2.json").read_text())
+    assert len(out["records"]) == 12 and out["prompt_version"] == f"{PROMPT_VERSION}.batch5-b2"
     assert "stopped: finished" in capsys.readouterr().out
 
 

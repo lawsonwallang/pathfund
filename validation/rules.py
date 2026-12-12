@@ -68,20 +68,33 @@ def parse_iso(value):
         return None
 
 
-def resolve_deadline(scraped, eligibility):
+def resolve_deadline(scraped, eligibility, flags=()):
     """(deadline as date or None, where it came from or None, note or None).
 
     Order, first one found wins:
-      1. "scraped": the scraped record's deadline field
-      2. "extracted": a deadline in the model's answer (only if the schema has one; today it doesn't)
+      1. "scraped": the scraped record's deadline field (the site's own structured date)
+      2. "extracted": the model's deadline (prompt v4+; v3 answers have none), unless
+         validate.py flagged it (bad format, or its year/day isn't in the text): a
+         flagged value is never used to drop a record, only noted
       3. "text": exactly one "Deadline: <Month D, YYYY>" in the description or deadline text.
          Several different dates -> unknown, with a note (we don't guess which applies)."""
     found = parse_iso(scraped.get("deadline"))
     if found:
         return found, "scraped", None
-    found = parse_iso((eligibility or {}).get("deadline"))
-    if found:
-        return found, "extracted", None
+    model_deadline = (eligibility or {}).get("deadline")
+    flagged_note = None
+    if model_deadline is not None and any(f.startswith("deadline:") for f in flags):
+        flagged_note = f"model deadline {model_deadline!r} not used: flagged"
+    else:
+        found = parse_iso(model_deadline)
+        if found:
+            return found, "extracted", None
+    deadline, source, note = _text_deadline(scraped)
+    return deadline, source, "; ".join(n for n in (flagged_note, note) if n) or None
+
+
+def _text_deadline(scraped):
+    """Step 3 of resolve_deadline: (date, "text", None), or (None, None, note or None)."""
     text = "\n".join(t for t in (scraped.get("description"), scraped.get("deadline_text")) if t)
     dates = sorted({d for d in (parse_month_date(m) for m in TEXT_DEADLINE.findall(text)) if d})
     if len(dates) == 1:
