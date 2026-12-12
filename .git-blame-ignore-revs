@@ -1,0 +1,7 @@
+# Commits that only reformat code. `git blame` skips them, so each line is credited
+# to the commit that last really changed it.
+# GitHub's blame view reads this file automatically. For local git, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Add ruff linting and formatting, enforced in CI (ruff format over the whole repo)
+73c09a2d8d08cbfec88fa970248db0cc32270eef
