@@ -503,3 +503,199 @@ def test_labels_file_is_all_todo_and_never_overwritten(tmp_path):
     path.write_text("my hand work")
     assert extract.write_labels(path, sample) is False
     assert path.read_text() == "my hand work"
+
+
+# --- full run (--all) ----------------------------------------------------------------
+
+from argparse import Namespace  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+ALL_CONFIG = {"provider": "gemini", "model": "gemini-big", "rpm_safety": 0.8, "rpd_safety": 0.9,
+              "models": {"gemini-big": {"rpm": 5, "rpd": 20, "max_retries": 1},
+                         "gemini-3.5-flash-lite": {"rpm": 15, "rpd": 10, "max_retries": 1}}}
+
+
+class CountingExtractor(FakeExtractor):
+    """A fake with the real extractor's counters: api_calls (retries included) and max_attempts."""
+
+    def __init__(self, answer=None, name="gemini:gemini-3.5-flash-lite", model="gemini-3.5-flash-lite",
+                 max_attempts=2):
+        super().__init__(answer, name)
+        self.model = model
+        self.max_attempts = max_attempts
+        self.api_calls = 0
+
+    def extract(self, text):
+        self.api_calls += 1
+        return super().extract(text)
+
+
+def write_all_data(tmp_path, scraped, listed=None):
+    """sources.json + data/scraped/<id>.json under tmp_path, like the real data folder."""
+    (tmp_path / "scraped").mkdir(parents=True, exist_ok=True)
+    ids = listed if listed is not None else list(scraped)
+    (tmp_path / "sources.json").write_text(json.dumps([{"id": i} for i in ids]))
+    for source, records in scraped.items():
+        (tmp_path / "scraped" / f"{source}.json").write_text(json.dumps({"scholarships": records}))
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(ALL_CONFIG))
+    return config
+
+
+def status_record(n, status=None, description="Sample text."):
+    return {**record(n), "listing_status": status, "description": description}
+
+
+def fixed_day(day):
+    return lambda: datetime(2026, 12, day, 12, 0, tzinfo=extract.PACIFIC)
+
+
+def full_run(tmp_path, monkeypatch, extractor, day=10, **args):
+    config = tmp_path / "config.json"
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+    monkeypatch.setattr(extract, "load_extractor", lambda *a, **k: extractor)
+    ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(day))
+    namespace = Namespace(model=None, limit=None, dry_run=False, **args)
+    extract.run_all(namespace, cache=Cache(tmp_path / "llm_cache"), ledger=ledger, config_path=config)
+    return ledger
+
+
+def test_houston_sources_first_then_the_rest_in_listed_order():
+    assert extract.source_order(["txstate", "pvamu", "utexas", "uhf", "tsu"]) == [
+        "uhf", "tsu", "pvamu", "txstate", "utexas"]
+
+
+def test_all_records_skips_ended_and_empty_and_unlisted_sources(tmp_path):
+    write_all_data(tmp_path, {
+        "txstate": [status_record(1, "open"), status_record(2, "ended")],
+        "uhd": [status_record(3), status_record(4, description="  "), status_record(5, description=None)],
+        "sjcd": [status_record(6, "open")],  # scraped but no longer in sources.json
+    }, listed=["txstate", "uhd"])
+    sample, counts = extract.all_records(tmp_path)
+    assert [(s, r["url"].rsplit("/", 1)[1]) for s, r in sample] == [("uhd", "3"), ("txstate", "1")]
+    assert counts == {"uhd": {"total": 3, "ended": 0, "empty": 2, "eligible": 1},
+                      "txstate": {"total": 2, "ended": 1, "empty": 0, "eligible": 1}}
+
+
+def test_daily_budget_is_the_safety_share_of_rpd():
+    assert extract.daily_budget(ALL_CONFIG, "gemini-3.5-flash-lite") == 9
+    assert extract.daily_budget({"rpd_safety": 0.9, "models": {"m": {"rpd": 500}}}, "m") == 450
+
+
+def test_days_needed_uses_todays_leftover_first():
+    assert extract.days_needed(0, 450, 450) == 0
+    assert extract.days_needed(4789, 450, 450) == 11
+    assert extract.days_needed(100, 50, 450) == 2  # 50 today, 50 tomorrow
+    assert extract.days_needed(100, 0, 450) == 1   # nothing left today: starts tomorrow
+
+
+def test_budget_stops_before_a_record_whose_retries_might_not_fit(tmp_path):
+    sample = [("uhf", record(i)) for i in range(1, 6)]
+    extractor = CountingExtractor(max_attempts=2)
+    results, stats = extract.run_extraction(sample, extractor, Cache(tmp_path), budget=5)
+    # After 4 records 4 requests are used; one more record could need 2: 6 > 5, so stop.
+    assert len(results) == 4 and extractor.api_calls == 4
+    assert stats["stopped_on_budget"] == 1
+
+
+def test_cached_records_cost_no_budget(tmp_path):
+    sample = [("uhf", record(i)) for i in range(1, 4)]
+    cache = Cache(tmp_path)
+    extract.run_extraction(sample, CountingExtractor(), cache)  # fill the cache
+    again = CountingExtractor()
+    results, stats = extract.run_extraction(sample, again, cache, budget=0)
+    assert len(results) == 3 and again.api_calls == 0 and stats["cached"] == 3
+    assert not stats["stopped_on_budget"]
+
+
+def test_no_budget_keeps_the_old_behaviour(tmp_path):
+    sample = [("uhf", record(i)) for i in range(1, 30)]
+    results, stats = extract.run_extraction(sample, CountingExtractor(max_attempts=4), Cache(tmp_path))
+    assert len(results) == 29 and not stats["stopped_on_budget"]
+
+
+def test_ledger_carries_usage_within_a_pacific_day_and_resets_on_the_next(tmp_path):
+    path = tmp_path / "usage.json"
+    extract.UsageLedger(path, now=fixed_day(10)).add(7)
+    extract.UsageLedger(path, now=fixed_day(10)).add(2)
+    assert extract.UsageLedger(path, now=fixed_day(10)).used_today() == 9
+    assert extract.UsageLedger(path, now=fixed_day(11)).used_today() == 0
+    # 07:30 UTC on Dec 11 is still Dec 10 in Pacific time
+    utc_morning = lambda: datetime.fromisoformat("2026-12-11T07:30:00+00:00")  # noqa: E731
+    assert extract.UsageLedger(path, now=utc_morning).used_today() == 9
+
+
+def test_full_run_writes_all_file_with_flags_and_never_touches_samples(tmp_path, monkeypatch, capsys):
+    write_all_data(tmp_path, {"uhf": [status_record(1)], "txstate": [status_record(2, "open")]})
+    extractor = CountingExtractor(answer=good_answer(state="Texas"))  # a bad state: flagged, not fixed
+    full_run(tmp_path, monkeypatch, extractor)
+    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    assert [r["source"] for r in out["records"]] == ["uhf", "txstate"]
+    assert all(any(f.startswith("state") for f in r["flags"]) for r in out["records"])
+    assert sorted(p.name for p in (tmp_path / "extracted").iterdir()) == [
+        "all.gemini-3.5-flash-lite.v3.json", "usage.json"]
+    assert not (tmp_path / "labels").exists() and not (tmp_path / "eval").exists()
+    assert "stopped: finished" in capsys.readouterr().out
+
+
+def test_full_run_stops_at_the_budget_and_continues_the_next_day(tmp_path, monkeypatch, capsys):
+    write_all_data(tmp_path, {"uhf": [status_record(i) for i in range(1, 15)]})
+    first = CountingExtractor(max_attempts=2)
+    ledger = full_run(tmp_path, monkeypatch, first, day=10)
+    assert first.api_calls == 8  # budget 9: an 9th+10th request might not fit
+    assert ledger.used_today() == 8
+    assert "stopped: daily budget reached" in capsys.readouterr().out
+
+    same_day = CountingExtractor(max_attempts=2)
+    full_run(tmp_path, monkeypatch, same_day, day=10)
+    assert same_day.api_calls == 0  # only 1 left today, a record might need 2
+
+    next_day = CountingExtractor(max_attempts=2)
+    full_run(tmp_path, monkeypatch, next_day, day=11)
+    assert next_day.api_calls == 6  # the cache answers the first 8
+    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    assert len(out["records"]) == 14
+    assert "stopped: finished" in capsys.readouterr().out
+
+
+def test_failed_records_are_kept_flagged_and_retried_next_run(tmp_path, monkeypatch):
+    write_all_data(tmp_path, {"uhf": [status_record(1)]})
+    full_run(tmp_path, monkeypatch, CountingExtractor(answer=ExtractionFailed("503 UNAVAILABLE")))
+    out = json.loads((tmp_path / "extracted" / "all.gemini-3.5-flash-lite.v3.json").read_text())
+    assert out["records"][0]["output"] is None and "extraction_failed" in out["records"][0]["flags"][0]
+    retry = CountingExtractor()
+    full_run(tmp_path, monkeypatch, retry, day=11)
+    assert retry.api_calls == 1  # failures are not cached
+
+
+def test_dry_run_never_builds_an_extractor(tmp_path, monkeypatch, capsys):
+    write_all_data(tmp_path, {"uhf": [status_record(1), status_record(2, "ended")],
+                              "txstate": [status_record(i, "open") for i in range(3, 25)]})
+    Cache(tmp_path / "llm_cache").put(  # one record already answered
+        cache_key("gemini:gemini-3.5-flash-lite", record_text(status_record(1))), "{}", "x")
+    monkeypatch.setattr(extract, "DATA", tmp_path)
+
+    def no_extractor(*args, **kwargs):
+        raise AssertionError("a dry run must not build an extractor")
+
+    monkeypatch.setattr(extract, "load_extractor", no_extractor)
+    ledger = extract.UsageLedger(tmp_path / "extracted" / "usage.json", now=fixed_day(10))
+    extract.run_all(Namespace(model=None, limit=None, dry_run=True), cache=Cache(tmp_path / "llm_cache"),
+                    ledger=ledger, config_path=tmp_path / "config.json")
+    out = capsys.readouterr().out
+    assert "* uhf" in out and "txstate" in out
+    lines = {line.split()[1] if line.startswith("*") else line.split()[0]: line.split()
+             for line in out.splitlines() if line.strip()}
+    assert lines["uhf"][-2:] == ["1", "0"]       # 1 cached, 0 to run
+    assert lines["txstate"][-2:] == ["0", "22"]  # 22 to run
+    assert "Estimated days: 3 for everything" in out  # 22 at 9 a day
+    assert not (tmp_path / "extracted").exists()  # nothing written, no usage recorded
+
+
+def test_dry_run_and_all_flags_are_checked(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["extract.py", "--dry-run"])
+    with pytest.raises(SystemExit):
+        extract.main()
+    monkeypatch.setattr("sys.argv", ["extract.py", "--all", "--sample", "sample_20"])
+    with pytest.raises(SystemExit):
+        extract.main()

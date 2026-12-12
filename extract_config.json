@@ -2,6 +2,7 @@
   "provider": "gemini",
   "model": "gemini-3.8-flash",
   "rpm_safety": 0.8,
+  "rpd_safety": 0.9,
   "models": {
     "gemini-3.8-flash": {"rpm": 5, "rpd": 20, "max_retries": 1},
     "gemini-3.6-flash": {"rpm": 5, "rpd": 20, "max_retries": 1},

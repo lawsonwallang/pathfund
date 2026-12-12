@@ -42,6 +42,12 @@ Both samples are frozen in `eval/samples/<sample>.json`, and `extract.py` reads 
 
 `holdout_15` is 15 records not in `sample_20`. Its first run only writes `labels/holdout_15_labels.json`; the model won't run on it until every `"TODO"` is replaced. Score it with `python score.py --sample holdout_15 <run>`.
 
+### Full run
+
+`python extract.py --all --dry-run` shows, per source, how many records would be extracted (ended records and empty descriptions are skipped; open and no-status records are kept), how many are already cached, and the estimated days. It calls nothing. `python extract.py --all` then extracts them with gemini-3.5-flash-lite and prompt v3, Houston-area sources first (uhf, uhd, tsu, pvamu, tmcf). It sends at most 90% of the model's daily limit per Pacific day (450 for flash-lite, retries included), tracked in `extracted/usage.json`, then stops. Run it again the next day and it skips everything already cached. Results go to `extracted/all.gemini-3.5-flash-lite.v3.json`, with validation flags per record. It never touches the eval samples or their results.
+
+### Scoring
+
 Once the labels are filled in, `python score.py <model>.<version> [...]` (e.g. `gemini-3.5-flash-lite.v1 gemini-3.5-flash-lite.v2`) prints accuracy per field, overall accuracy, and every disagreement with its source text.
 
 ## Known issues
