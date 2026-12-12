@@ -5,6 +5,7 @@ data/raw/
 data/scraped/
 data/llm_cache/
 data/extracted/
+data/clean/
 data/labels/
 data/eval/*.full.txt
 data/eval/samples/
