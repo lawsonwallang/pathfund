@@ -1,16 +1,20 @@
 """Pathfund: hybrid search over scholarships stored in PostgreSQL + pgvector.
 
 How it works:
-1. load_scholarships.py has already embedded every scholarship once and stored
-   it in the "scholarships" table (see schema.sql)
+1. load_clean.py has already embedded every real scholarship once and stored it in
+   the "scholarships" table (load_scholarships.py does the same for the sample data,
+   in "sample_scholarships"; see migrations/)
 2. Here we embed only the student's profile text
 3. One SQL query filters out scholarships the student isn't eligible for, then
    ranks the rest by cosine similarity plus a small boost for local awards
+
+python search.py searches the real table; python search.py --sample the sample demo.
 """
 
 import argparse
 import json
 import os
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -39,8 +43,11 @@ LOCAL_BOOST = {"school": 0.05, "city": 0.04, "county": 0.04, "state": 0.02, "nat
 
 # Shared first step for both queries below. A CTE ("WITH name AS (...)") is a
 # named subquery: think of "checked" as a temporary table that lives only for
-# this one query. It holds every scholarship plus three computed columns:
+# this one query. It holds every visible scholarship plus three computed columns:
 # reason, notes and locality.
+# __TABLE__, __VISIBLE__, __TIE__ and __COLUMNS__ are filled in by build_sql() from
+# the fixed TABLES dict below (never from user input), so one query serves both the
+# real table and the sample table.
 CHECKED_SQL = """
 WITH checked AS (
     SELECT
@@ -108,10 +115,12 @@ WITH checked AS (
             -- A blank field here doesn't exclude: it becomes a note (see below).
             -- This subquery returns the first mismatch as text, or NULL if none,
             -- and that NULL becomes "reason is NULL" = eligible.
+            -- "other" is free text (e.g. "enrolled in 12 hours"), never matched; see notes.
             ELSE (
                 SELECT 'requires ' || r.key || ' = ' || r.value::text
                 FROM jsonb_each(s.requirements) AS r(key, value)
-                WHERE coalesce(jsonb_typeof(%(student)s::jsonb -> r.key), 'null') <> 'null'
+                WHERE r.key <> 'other'
+                  AND coalesce(jsonb_typeof(%(student)s::jsonb -> r.key), 'null') <> 'null'
                   AND lower(trim(%(student)s::jsonb ->> r.key)) <> lower(trim(r.value #>> '{}'))
                 ORDER BY r.key
                 LIMIT 1
@@ -122,11 +131,20 @@ WITH checked AS (
         -- field blank. ARRAY(SELECT ...) collects the rows into a text array.
         -- coalesce(x, 'null') means "x, or 'null' if x is missing", so a key
         -- that's absent and a key set to null are both treated as blank.
+        -- "||" joins two arrays: then every free-text "other" condition is added
+        -- as a note too. jsonb_array_elements_text() turns a JSON list into rows;
+        -- the CASE makes a missing or non-list "other" an empty list.
         ARRAY(
             SELECT 'requires ' || r.key || ' = ' || r.value::text
             FROM jsonb_each(s.requirements) AS r(key, value)
-            WHERE coalesce(jsonb_typeof(%(student)s::jsonb -> r.key), 'null') = 'null'
+            WHERE r.key <> 'other'
+              AND coalesce(jsonb_typeof(%(student)s::jsonb -> r.key), 'null') = 'null'
             ORDER BY r.key
+        ) || ARRAY(
+            SELECT 'also requires: ' || o
+            FROM jsonb_array_elements_text(
+                CASE WHEN jsonb_typeof(s.requirements -> 'other') = 'array'
+                     THEN s.requirements -> 'other' ELSE '[]'::jsonb END) AS o
         ) AS notes,
 
         -- locality: the most specific place restriction, used for the boost.
@@ -138,7 +156,9 @@ WITH checked AS (
             WHEN s.state IS NOT NULL THEN 'state'
             ELSE 'national'
         END AS locality
-    FROM scholarships AS s
+    FROM __TABLE__ AS s
+    -- Only rows a student should ever see (real table: active and not expired).
+    WHERE __VISIBLE__
 )
 """
 
@@ -147,7 +167,7 @@ WITH checked AS (
 ELIGIBILITY_SQL = CHECKED_SQL + """
 SELECT name, reason
 FROM checked
-ORDER BY id
+ORDER BY __TIE__
 """
 
 # The ranked results. A second CTE, "scored", builds on "checked".
@@ -166,14 +186,46 @@ RANKED_SQL = CHECKED_SQL + """
     -- Only scholarships with no reason to exclude them.
     WHERE reason IS NULL
 )
-SELECT name, eligibility, notes, locality, similarity, boost,
+SELECT __COLUMNS__, notes, locality, similarity, boost,
        similarity + boost AS score
 FROM scored
--- Best score first; id breaks exact ties so the order never changes between runs.
-ORDER BY score DESC, id
+-- Best score first; the key (or id) breaks exact ties so the order never changes between runs.
+ORDER BY score DESC, __TIE__
 -- Only the top results.
 LIMIT %(top_k)s
 """
+
+
+# What differs between the two tables. Fixed strings only: they are pasted into the
+# SQL, so they must never come from user input.
+TABLES = {
+    # Real records (load_clean.py). Hidden: rows that vanished from the clean file
+    # (inactive) and awards whose deadline has passed. An unknown deadline is kept.
+    "real": {
+        "table": "scholarships",
+        "visible": "s.active AND (s.deadline IS NULL OR s.deadline >= %(today)s::date)",
+        "tie": "key",
+        "columns": "key, name, url, apply_url, amount_text, deadline, citizenship",
+    },
+    # The placeholder demo (load_scholarships.py, data/scholarships.json).
+    "sample": {
+        "table": "sample_scholarships",
+        "visible": "true",
+        "tie": "id",
+        "columns": "id, name, eligibility",
+    },
+}
+
+
+def build_sql(kind):
+    """(eligibility SQL, ranked SQL) for "real" or "sample"."""
+    t = TABLES[kind]
+
+    def fill(sql):
+        return (sql.replace("__TABLE__", t["table"]).replace("__VISIBLE__", t["visible"])
+                .replace("__TIE__", t["tie"]).replace("__COLUMNS__", t["columns"]))
+
+    return fill(ELIGIBILITY_SQL), fill(RANKED_SQL)
 
 
 def load_json(path):
@@ -197,13 +249,18 @@ def to_vector_literal(vector):
     return "[" + ",".join(repr(float(x)) for x in vector) + "]"
 
 
-def search(conn, profile, student, model, top_k=5):
+def search(conn, profile, student, model, top_k=5, kind="real", today=None, query_vector=None):
     """Returns (results, eligibility).
 
-    results:     dicts with name, eligibility, notes, locality, similarity, boost, score
-    eligibility: (name, reason) for every scholarship; reason is None if eligible
+    kind:        "real" (the scholarships table) or "sample" (sample_scholarships)
+    today:       the date deadlines are judged against (default: today)
+    results:     dicts with TABLES[kind]["columns"] plus notes, locality, similarity, boost, score
+    eligibility: (name, reason) for every visible scholarship; reason is None if eligible
+    query_vector: tests pass one instead of a model
     """
-    query_vector = embed(model, [profile])[0]
+    if query_vector is None:
+        query_vector = embed(model, [profile])[0]
+    eligibility_sql, ranked_sql = build_sql(kind)
 
     # Only boost a locality if the student filled in that same field, so we
     # know the match is real (a blank field never filters anything out).
@@ -221,12 +278,26 @@ def search(conn, profile, student, model, top_k=5):
         "query": to_vector_literal(query_vector),
         "boosts": json.dumps(boosts),
         "top_k": top_k,
+        "today": today or date.today(),
     }
 
     with conn.cursor(row_factory=dict_row) as cur:
-        results = cur.execute(RANKED_SQL, params).fetchall()
-        eligibility = [(r["name"], r["reason"]) for r in cur.execute(ELIGIBILITY_SQL, params).fetchall()]
+        results = cur.execute(ranked_sql, params).fetchall()
+        eligibility = [(r["name"], r["reason"]) for r in cur.execute(eligibility_sql, params).fetchall()]
     return results, eligibility
+
+
+def describe(r):
+    """The lines printed under a result: the sample's eligibility text, or for a real
+    record its award, deadline, link, and citizenship (shown, not matched)."""
+    if "eligibility" in r:
+        return [r["eligibility"]]
+    award = r["amount_text"] or "amount not stated"
+    deadline = r["deadline"].isoformat() if r["deadline"] else "deadline unknown"
+    lines = [f"{award} | {deadline} | {r['apply_url'] or r['url']}"]
+    if r["citizenship"]:
+        lines.append(f"check eligibility: citizenship {r['citizenship']}")
+    return lines
 
 
 def main():
@@ -235,23 +306,27 @@ def main():
     parser.add_argument("--student", default=DEFAULT_STUDENT, help="path to a student JSON file")
     parser.add_argument("--top", type=int, default=5, help="how many results to show")
     parser.add_argument("--show-excluded", action="store_true", help="list filtered-out scholarships")
+    parser.add_argument("--sample", action="store_true", help="search the placeholder sample data instead")
     args = parser.parse_args()
+    kind = "sample" if args.sample else "real"
 
     student = load_json(args.student)
     profile = " ".join(args.profile) or student["about"]
 
     print(f"Student: {args.student}")
-    print(f"Profile: {profile}\n")
+    print(f"Profile: {profile}")
+    print(f"Searching: {TABLES[kind]['table']}\n")
 
     model = TextEmbedding(MODEL_NAME)
     with psycopg.connect(DATABASE_URL) as conn:
-        results, eligibility = search(conn, profile, student, model, top_k=args.top)
+        results, eligibility = search(conn, profile, student, model, top_k=args.top, kind=kind)
 
     excluded = [(name, reason) for name, reason in eligibility if reason]
     print(f"Eligible: {len(eligibility) - len(excluded)} of {len(eligibility)}\n")
     for r in results:
         print(f"{r['score']:.3f}  (match {r['similarity']:.3f} + {r['locality']} {r['boost']:.3f})  {r['name']}")
-        print(f"       {r['eligibility']}")
+        for line in describe(r):
+            print(f"       {line}")
         for note in r["notes"]:
             print(f"       check eligibility: {note}")
         print()

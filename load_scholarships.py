@@ -1,4 +1,6 @@
-"""Load data/scholarships.json into PostgreSQL, embedding each scholarship once.
+"""Load the placeholder sample data (data/scholarships.json) into the
+sample_scholarships table, embedding each scholarship once. Real records are
+loaded by load_clean.py into the scholarships table.
 
 Run this whenever data/scholarships.json changes:
     python load_scholarships.py
@@ -8,20 +10,17 @@ the JSON file, and if anything fails partway through the old data stays put.
 """
 
 import json
-from pathlib import Path
-
 import psycopg
 from fastembed import TextEmbedding
 
+from migrate import migrate
 from search import DATA_PATH, DATABASE_URL, MODEL_NAME, embed, load_json, scholarship_to_text, to_vector_literal
-
-SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
 # Pathfund is for college students. "undergraduate" means a four-year school.
 ALLOWED_LEVELS = {"community_college", "undergraduate", "graduate"}
 
 INSERT_SQL = """
-INSERT INTO scholarships
+INSERT INTO sample_scholarships
     (id, name, description, eligibility, url,
      level, majors, min_gpa, state, county, city, schools, requirements, embedding)
 VALUES
@@ -68,12 +67,13 @@ def main():
         for s, vector in zip(scholarships, vectors)
     ]
 
-    # Leaving the "with" block commits everything at once; an error rolls it all back.
-    with psycopg.connect(DATABASE_URL) as conn:
-        conn.execute(SCHEMA_PATH.read_text())
-        conn.execute("TRUNCATE scholarships")
-        with conn.cursor() as cur:
-            cur.executemany(INSERT_SQL, rows)
+    # Leaving the transaction block commits everything at once; an error rolls it all back.
+    with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
+        migrate(conn)  # creates or updates the tables (migrations/)
+        with conn.transaction():
+            conn.execute("TRUNCATE sample_scholarships")
+            with conn.cursor() as cur:
+                cur.executemany(INSERT_SQL, rows)
 
     print(f"Loaded {len(rows)} scholarships")
 

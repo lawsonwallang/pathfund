@@ -1,7 +1,8 @@
--- Pathfund database schema.
--- load_scholarships.py runs this file every time it loads, so everything here
--- must be safe to run more than once ("IF NOT EXISTS").
--- If you change a column, drop the table first: DROP TABLE scholarships;
+-- Migration 001: the original schema (formerly schema.sql), unchanged.
+-- It creates the table for the sample data in data/scholarships.json. Migration 002
+-- renames that table to sample_scholarships and creates the real scholarships table.
+-- On a database made before migrations existed, this whole file is a no-op
+-- (everything is "IF NOT EXISTS"). Never edit an applied migration: add a new one.
 
 -- pgvector adds the "vector" column type and distance operators like <=>.
 CREATE EXTENSION IF NOT EXISTS vector;

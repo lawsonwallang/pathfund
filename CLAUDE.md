@@ -17,8 +17,11 @@ Hybrid search here means filtering scholarships on structured eligibility fields
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python load_scholarships.py                                 # (re)load JSON into Postgres; rerun after editing data/scholarships.json
-python search.py                                            # default student (data/students/houston_cs.json), its "about" text
+python migrate.py                                           # apply new migrations/NNN_*.sql (the loaders also do this)
+python load_clean.py                                        # upsert data/clean/scholarships.json into scholarships; rerun daily
+python load_scholarships.py                                 # (re)load the sample JSON into sample_scholarships
+python search.py                                            # real data; default student (data/students/houston_cs.json)
+python search.py --sample                                   # the placeholder sample demo instead
 python search.py "first gen CS student who works retail"    # your text, default student's eligibility fields
 python search.py --student data/students/dallas_nursing.json --top 8 --show-excluded
 python scrape.py uhf [--limit 5]                            # scrape one source from data/sources.json -> data/scraped/uhf.json
@@ -34,21 +37,23 @@ pytest                                                      # all tests (no netw
 pytest tests/test_academicworks.py::test_parse_amount       # one test
 ```
 
-The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step. CI (`.github/workflows/tests.yml`) runs `pytest` on every push and PR with Python 3.14. Tests must stay offline, with no Postgres and no `.env`: `tests/conftest.py` blocks network connections in every test, so use saved fixtures or `FakeFetcher`.
+The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 MB) through fastembed. The model runs locally on CPU and needs no API key. Postgres (local, database `pathfund`, `vector` extension) is required; the connection string comes from `DATABASE_URL`, default `dbname=pathfund`. Tests use pytest; there is no linter or build step. CI (`.github/workflows/tests.yml`) runs `pytest` on every push and PR with Python 3.14. Tests must stay offline, with no Postgres and no `.env`: `tests/conftest.py` blocks network connections in every test, so use saved fixtures or `FakeFetcher`. The one exception is `tests/test_db.py`: skipped unless `DATABASE_URL` is set (CI never sets it); run it with `DATABASE_URL=dbname=pathfund pytest tests/test_db.py`. It works in a temporary schema it drops afterwards and uses fake embeddings.
 
 ## Architecture
 
-- `schema.sql`: the `scholarships` table (JSON fields as columns, list fields as `text[]`, `requirements` as `jsonb`, `embedding vector(384)`). No vector index on purpose: exact scan is instant at this size, and an approximate index combined with a `WHERE` filter can return fewer rows.
-- `load_scholarships.py`: runs `schema.sql`, embeds every scholarship once, then `TRUNCATE` + insert in one transaction so the table mirrors the JSON. It reuses `scholarship_to_text`, `embed` and `to_vector_literal` from `search.py`. Vectors go to Postgres as text cast with `::vector` (no `pgvector` Python package).
-- `search.py`: embeds only the profile, then runs SQL. `CHECKED_SQL` (a CTE shared by `RANKED_SQL` and `ELIGIBILITY_SQL`) computes for each row:
+- `migrations/NNN_name.sql` + `migrate.py`: each migration runs once, in its own transaction, recorded in `schema_migrations`. Never edit an applied migration; add a new number. `001_sample_table.sql` is the old `schema.sql` (the sample table). `002_real_scholarships.sql` renames it to `sample_scholarships` (only if it still has the sample `eligibility` column) and creates `scholarships` for real records: `key` (`source:url`) primary key, `source`, `name`, `url`, `apply_url`, `description`, `amount`/`amount_text`, `deadline`/`deadline_source`, `level`/`majors`/`schools`/`audience` as `text[]`, `min_gpa`, `citizenship`, `state`/`county`/`city`, `requirements` jsonb (only stated first_gen/gender/other), `flags`, `embedding vector(384)`, and `content_hash`/`active`/`loaded_at`/`last_seen_at`. No vector index on purpose: exact scan is instant at this size, and an approximate index combined with a `WHERE` filter can return fewer rows.
+- `load_clean.py`: reads `data/clean/scholarships.json` (refuses a missing or empty file). Pure parts: `record_to_row` (a value extraction flagged loads as NULL/[] so it never filters a student, but the flag stays in `flags`; the listing's amount first, then the model's), `embedding_text`, `content_hash` (includes `MODEL_NAME` and `EMBED_TEXT_VERSION`; bump that when `embedding_text` changes). `load()` embeds only new/changed rows, upserts `ON CONFLICT (key)`, marks every key in the file active and seen, and marks active rows missing from the file `active = false` (never deleted; they reactivate if they return). One transaction.
+- `load_scholarships.py`: the sample loader. Runs `migrate()`, embeds every sample scholarship once, then `TRUNCATE sample_scholarships` + insert in one transaction so the table mirrors the JSON. It reuses `scholarship_to_text`, `embed` and `to_vector_literal` from `search.py`. Vectors go to Postgres as text cast with `::vector` (no `pgvector` Python package).
+- `search.py`: embeds only the profile, then runs SQL on `TABLES[kind]` (`real` = `scholarships`, default; `sample` = `sample_scholarships`, `--sample`). `build_sql(kind)` fills `__TABLE__`/`__VISIBLE__`/`__TIE__`/`__COLUMNS__` from that fixed dict (never from input). Real rows are visible only if `active AND (deadline IS NULL OR deadline >= today)`, so inactive and expired records are never counted or shown. `CHECKED_SQL` (a CTE shared by `RANKED_SQL` and `ELIGIBILITY_SQL`) computes for each row:
   - `reason` (NULL = eligible). Rules for a blank student field differ on purpose:
     - level, major, school, GPA, state, county, city: a blank field never excludes (discovery tool; better to show than wrongly hide).
     - `requirements` keys (gender, first_gen, ...): a blank field keeps the award but adds a "check eligibility: requires X" note. A filled-in value that doesn't match excludes it.
-  - `notes` (requirements the student left blank) and `locality` (school > city > county > state > national).
-- Ranking: `1 - (embedding <=> query)` (cosine similarity) + a boost from `LOCAL_BOOST`. The boost applies only if the student filled in that same field, so it's only given when the match is actually confirmed. Ties break on `id`.
+  - `requirements.other` is free text: never matched, each item shown as an "also requires: …" note. Citizenship is shown, not matched (students have no citizenship field yet).
+  - `notes` (requirements the student left blank, plus the `other` items) and `locality` (school > city > county > state > national).
+- Ranking: `1 - (embedding <=> query)` (cosine similarity) + a boost from `LOCAL_BOOST`. The boost applies only if the student filled in that same field, so it's only given when the match is actually confirmed. Ties break on `key` (real) or `id` (sample).
 - The SQL is commented rule by rule in plain English; keep it that way when changing it.
 - `embed()` L2-normalizes vectors. Keep stored vectors normalized.
-- Changing `scholarship_to_text` or `MODEL_NAME` changes every embedding: rerun `load_scholarships.py`. Changing a column in `schema.sql` needs `DROP TABLE scholarships;` first, because the schema uses `CREATE TABLE IF NOT EXISTS`.
+- Changing `MODEL_NAME` changes every embedding: rerun `load_scholarships.py` and `load_clean.py` (its content hash includes the model, so every row is re-embedded). Changing `scholarship_to_text` needs `load_scholarships.py`; changing `embedding_text` needs an `EMBED_TEXT_VERSION` bump. Schema changes go in a new migration, never by editing an old one.
 
 ### Scraper (milestone 4, in slices; slice 1 = foundation + AcademicWorks)
 
@@ -61,7 +66,7 @@ The first run downloads the `BAAI/bge-small-en-v1.5` embedding model (about 70 M
 - `scrape.py <id>`: looks up `data/sources.json`, picks the adapter by `platform` (`ADAPTERS` dict), and writes `data/scraped/<id>.json`. For `pages` sources it builds the splitter with `load_extractor(SPLIT_MODEL or --model, prompt=SPLIT_PROMPT, schema=SPLIT_SCHEMA)`.
 - Tests in `tests/` use hand-written fixtures in AcademicWorks markup with made-up `Sample:` content, plus a `FakeFetcher`. Never commit real scraped HTML or text as fixtures.
 - Scraped data is real and separate: `data/raw/` and `data/scraped/` are git-ignored and stay local. `data/README.md` explains how to regenerate them. `data/scholarships.json` stays sample data until a later slice loads real data into Postgres.
-- Planned slices: accuracy check against hand labels (done), validation/filtering + dedupe (done, `validate_clean.py`), then loading into Postgres.
+- Planned slices: accuracy check against hand labels (done), validation/filtering + dedupe (done, `validate_clean.py`), loading into Postgres (done, `load_clean.py`).
 
 ### LLM extraction (milestone 4, slice 2)
 

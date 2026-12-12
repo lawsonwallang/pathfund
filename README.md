@@ -25,11 +25,13 @@ Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout 
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python load_scholarships.py                         # embed scholarships once and store them in Postgres
-python search.py                                    # default sample student (Houston, CS)
-python search.py "first gen CS student who works retail and builds side projects"
-python search.py --student data/students/dallas_nursing.json --show-excluded
+python load_scholarships.py                         # embed the sample scholarships once and store them in Postgres
+python search.py --sample                           # default sample student (Houston, CS)
+python search.py --sample "first gen CS student who works retail and builds side projects"
+python search.py --sample --student data/students/dallas_nursing.json --show-excluded
 ```
+
+Without `--sample`, `search.py` searches real scraped scholarships, loaded with `python validate_clean.py` and `python load_clean.py` (see Milestone 4 below).
 
 Student profiles live in `data/students/`. Scholarships the student isn't eligible for are filtered out first; the rest are ranked by meaning, with a small boost for local (school, city, county, state) awards.
 
