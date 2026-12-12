@@ -21,8 +21,8 @@ from pathlib import Path
 
 import psycopg
 
+from matching import DATABASE_URL, MODEL_NAME, embed, to_vector_literal
 from migrate import migrate
-from search import DATABASE_URL, MODEL_NAME, embed, to_vector_literal
 from validation.normalize import is_flagged
 
 CLEAN_PATH = Path(__file__).parent / "data" / "clean" / "scholarships.json"

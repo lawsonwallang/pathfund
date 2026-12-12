@@ -9,61 +9,14 @@ fixed vectors, so no model is downloaded.
 """
 
 import os
-import uuid
 from datetime import date
 
 import pytest
 
+from tests.db_helpers import fake_embed, record, unit
+
 DATABASE_URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="DATABASE_URL not set: database tests skipped")
-
-DIM = 384
-
-
-def unit(i):
-    """A fake normalized embedding: 1.0 in position i."""
-    v = [0.0] * DIM
-    v[i] = 1.0
-    return v
-
-
-def fake_embed(texts):
-    return [unit(0) for _ in texts]
-
-
-@pytest.fixture
-def conn(monkeypatch):
-    # The one opt-in exception to "tests never use the network": undo conftest's block
-    # (it would stop psycopg resolving a host in DATABASE_URL).
-    monkeypatch.undo()
-    import psycopg
-
-    schema = f"pathfund_test_{uuid.uuid4().hex[:8]}"
-    with psycopg.connect(DATABASE_URL, autocommit=True) as c:
-        c.execute(f"CREATE SCHEMA {schema}")
-        try:
-            # New tables go into the test schema; "public" stays on the path for the vector type.
-            c.execute(f"SET search_path TO {schema}, public")
-            yield c
-        finally:
-            c.execute("SET search_path TO public")
-            c.execute(f"DROP SCHEMA {schema} CASCADE")
-
-
-def record(n, deadline="2027-03-01", **overrides):
-    from tests.test_load_clean import clean_record
-
-    r = clean_record()
-    r.update(
-        {
-            "key": f"uhf:https://sample.example.com/opportunities/{n}",
-            "name": f"Sample: Award {n}",
-            "url": f"https://sample.example.com/opportunities/{n}",
-            "deadline": deadline,
-        }
-    )
-    r.update(overrides)
-    return r
 
 
 def test_migrations_rename_the_sample_table_and_rerun_as_no_ops(conn):
@@ -144,8 +97,8 @@ def test_daily_load_inserts_skips_unchanged_updates_and_deactivates(conn):
 
 def test_search_skips_inactive_and_expired_records(conn):
     import load_clean
+    import matching
     import migrate
-    import search
 
     migrate.migrate(conn)
     load_clean.load(
@@ -154,13 +107,13 @@ def test_search_skips_inactive_and_expired_records(conn):
     load_clean.load(conn, [record(1), record(2, deadline="2026-01-01"), record(3, deadline=None)], fake_embed)
     student = {
         "level": "undergraduate",
-        "major": "computer science",
+        "majors": ["computer science"],
         "state": "TX",
         "city": "Houston",
         "school": "University of Houston",
         "first_gen": True,
     }
-    results, eligibility = search.search(
+    results, eligibility = matching.search(
         conn, "Sample profile", student, model=None, top_k=10, today=date(2026, 12, 12), query_vector=unit(0)
     )
     names = [r["name"] for r in results]
@@ -175,16 +128,16 @@ def test_search_skips_inactive_and_expired_records(conn):
 
 def test_real_requirements_filter_and_notes(conn):
     import load_clean
+    import matching
     import migrate
-    import search
 
     migrate.migrate(conn)
     load_clean.load(conn, [record(1)], fake_embed)  # requires first_gen = true
     not_first_gen = {"first_gen": False}
-    results, eligibility = search.search(
+    results, eligibility = matching.search(
         conn, "p", not_first_gen, None, today=date(2026, 12, 12), query_vector=unit(0)
     )
     assert results == [] and eligibility == [("Sample: Award 1", "requires first_gen = true")]
     blank = {}
-    results, _ = search.search(conn, "p", blank, None, today=date(2026, 12, 12), query_vector=unit(0))
+    results, _ = matching.search(conn, "p", blank, None, today=date(2026, 12, 12), query_vector=unit(0))
     assert "requires first_gen = true" in results[0]["notes"]  # blank field: a note, not excluded

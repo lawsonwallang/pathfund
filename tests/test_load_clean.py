@@ -5,7 +5,6 @@ import pytest
 
 import load_clean
 import migrate
-import search
 
 
 def clean_record(**eligibility_overrides):
@@ -164,61 +163,9 @@ def test_misnamed_or_repeated_migration_is_refused(tmp_path):
         migrate.migration_files(tmp_path)
 
 
-# --- search SQL -------------------------------------------------------------------------
-
-
-def test_real_search_hides_inactive_and_expired_rows_sample_doesnt():
-    real_elig, real_ranked = search.build_sql("real")
-    sample_elig, sample_ranked = search.build_sql("sample")
-    for sql in (real_elig, real_ranked):
-        assert "FROM scholarships AS s" in sql
-        assert "s.active AND (s.deadline IS NULL OR s.deadline >= %(today)s::date)" in sql
-    for sql in (sample_elig, sample_ranked):
-        assert "FROM sample_scholarships AS s" in sql and "WHERE true" in sql
-    assert "__" not in real_ranked + sample_ranked  # every placeholder filled
-    assert "ORDER BY score DESC, key" in real_ranked and "ORDER BY score DESC, id" in sample_ranked
-
-
-def test_describe_real_and_sample_results():
-    from datetime import date
-
-    real = {
-        "amount_text": "$1,000",
-        "deadline": date(2027, 3, 1),
-        "apply_url": None,
-        "url": "https://sample.example.com/1",
-        "citizenship": "us_citizen",
-    }
-    assert search.describe(real) == [
-        "$1,000 | 2027-03-01 | https://sample.example.com/1",
-        "check eligibility: citizenship us_citizen",
-    ]
-    assert search.describe({"eligibility": "Sample: text"}) == ["Sample: text"]
-
-
 def test_schools_source_is_loaded_and_cleared_with_an_unusable_school_list():
     row = load_clean.record_to_row({**clean_record(), "schools_source": "source"})
     assert row["schools_source"] == "source"
     flagged = {**clean_record(schools="UH"), "schools_source": "text", "flags": ["schools: expected a list"]}
     row = load_clean.record_to_row(flagged)
     assert row["schools"] == [] and row["schools_source"] is None
-
-
-def test_describe_says_when_schools_were_inferred():
-
-    r = {
-        "amount_text": None,
-        "deadline": None,
-        "apply_url": None,
-        "url": "https://sample.example.com/1",
-        "citizenship": None,
-        "schools": ["Prairie View A&M University"],
-        "schools_source": "source",
-    }
-    assert (
-        search.describe(r)[1]
-        == "for students at: Prairie View A&M University (inferred from where it's listed)"
-    )
-    assert (
-        search.describe({**r, "schools_source": "text"})[1] == "for students at: Prairie View A&M University"
-    )

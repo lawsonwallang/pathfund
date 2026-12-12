@@ -14,7 +14,7 @@ from pathlib import Path
 
 import psycopg
 
-from search import DATABASE_URL
+from matching import DATABASE_URL
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 MIGRATION_NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")

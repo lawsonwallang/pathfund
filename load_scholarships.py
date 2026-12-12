@@ -14,16 +14,9 @@ import json
 import psycopg
 from fastembed import TextEmbedding
 
+from matching import DATABASE_URL, MODEL_NAME, embed, to_vector_literal
 from migrate import migrate
-from search import (
-    DATA_PATH,
-    DATABASE_URL,
-    MODEL_NAME,
-    embed,
-    load_json,
-    scholarship_to_text,
-    to_vector_literal,
-)
+from search import DATA_PATH, load_json
 
 # Pathfund is for college students. "undergraduate" means a four-year school.
 ALLOWED_LEVELS = {"community_college", "undergraduate", "graduate"}
@@ -48,6 +41,11 @@ def check_levels(scholarships):
             raise SystemExit(
                 f"Scholarship {s['id']}: unknown level {sorted(unknown)}; allowed: {sorted(ALLOWED_LEVELS)}"
             )
+
+
+def scholarship_to_text(s):
+    """What gets embedded for a sample scholarship: name, description and eligibility text."""
+    return f"{s['name']}. {s['description']} Eligibility: {s['eligibility']}"
 
 
 def main():
