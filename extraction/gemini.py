@@ -103,18 +103,21 @@ class GeminiExtractor:
                 self.sleep(wait)
         self.last_request = self.clock()
 
-    def extract(self, text):
+    def extract(self, text, prompt=None, schema=None):
+        """prompt/schema override this extractor's own for one call (batch mode
+        uses this, so batch and single calls share one throttle and one counter)."""
+        prompt = self.prompt if prompt is None else prompt
         config = types.GenerateContentConfig(
             temperature=0,
             response_mime_type="application/json",
-            response_json_schema=self.schema,
+            response_json_schema=self.schema if schema is None else schema,
         )
         for attempt in range(1, self.max_attempts + 1):
             self._throttle()
             self.api_calls += 1
             try:
                 response = self.client.models.generate_content(
-                    model=self.model, contents=self.prompt + text, config=config,
+                    model=self.model, contents=prompt + text, config=config,
                 )
             except errors.APIError as error:
                 if error.code == 429 and is_daily_quota(error):
