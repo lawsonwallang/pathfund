@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/* Dark mode follows the "dark" class next-themes puts on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens: black, white and grays, plus warn/urgent for deadlines and checks. */
+:root {
+  --bg: #ffffff;
+  --fg: #0a0a0a;
+  --muted: #666666;
+  --line: #eaeaea;
+  --chip: #f2f2f2;
+  --warn: #8a5300;
+  --warn-line: #e3c79a;
+  --urgent: #c2331f;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0a0a0a;
+  --fg: #ededed;
+  --muted: #a1a1a1;
+  --line: #262626;
+  --chip: #1a1a1a;
+  --warn: #f5b861;
+  --warn-line: #6b4a1a;
+  --urgent: #ff8a7a;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-chip: var(--chip);
+  --color-warn: var(--warn);
+  --color-warn-line: var(--warn-line);
+  --color-urgent: var(--urgent);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* One visible focus ring everywhere, for keyboard users only. */
+:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* A result row. Phone: deadline and amount on top, then name, source, chips.
+   Wider: mark | name | deadline, then source | amount, then chips. */
+.result-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "deadline amount"
+    "name name"
+    "source source"
+    "chips chips";
+  column-gap: 12px;
+  row-gap: 4px;
+}
+
+@media (min-width: 640px) {
+  .result-grid {
+    grid-template-columns: 24px 1fr auto;
+    grid-template-areas:
+      "mark name deadline"
+      ". source amount"
+      ". chips chips";
+  }
+}

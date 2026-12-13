@@ -2,7 +2,7 @@
 
     uvicorn api.main:app --reload       # then open http://localhost:8000/docs
 
-Endpoints: POST /match, GET /scholarships/{key}, GET /health. All search logic is in
+Endpoints: POST /match, GET /scholarships/{key}, GET /majors, GET /health. All search logic is in
 matching.py (shared with search.py); api/searcher.py is the only part that touches
 Postgres or the embedding model, and tests replace it with a fake.
 
@@ -20,8 +20,9 @@ from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.schemas import Health, MatchResponse, ScholarshipDetail, StudentProfile
+from api.schemas import Health, Majors, MatchResponse, ScholarshipDetail, StudentProfile
 from api.searcher import Searcher, SearchUnavailable
+from validation.normalize import canonical_majors
 
 # Browser origins allowed to call the API (a future frontend). Comma-separated in
 # PATHFUND_CORS_ORIGINS; the defaults are the usual local dev servers (Vite, Next.js).
@@ -81,6 +82,12 @@ def create_app(make_searcher=Searcher):
         if found is None:
             raise HTTPException(status_code=404, detail="no scholarship with that key")
         return found
+
+    @app.get("/majors", response_model=Majors)
+    def majors():
+        """The canonical majors (validation's alias table), for the website's major picker.
+        A loosely written major ("CS") is still accepted by /match and normalized."""
+        return {"majors": canonical_majors()}
 
     @app.get("/health", response_model=Health)
     def health(request: Request):

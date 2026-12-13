@@ -20,11 +20,17 @@ from tests.db_helpers import fake_embed, record, unit
 
 NATIONAL = {"schools": None, "city": None, "state": None, "majors": None}
 
+
+def other_source(source, n):
+    """Overrides that list record n under another source (its key starts with the source)."""
+    return {"source": source, "key": f"{source}:https://sample.example.com/opportunities/{n}"}
+
+
 RECORDS = {
     1: record(1),  # UH, computer science, Houston, TX, first-gen; deadline 2027-03-01
     2: record(2, deadline="2026-01-01"),  # expired
-    3: record(3, deadline=None, eligibility=NATIONAL),  # national, no deadline
-    4: record(4),  # will be inactive
+    3: record(3, deadline=None, eligibility=NATIONAL, **other_source("tmcf", 3)),  # national, no deadline
+    4: record(4, **other_source("pvamu", 4)),  # will be inactive, so pvamu isn't counted as a source
     5: record(5, eligibility={"schools": ["Prairie View A&M University"]}),  # another school
     6: record(6, deadline="2027-01-15", eligibility={"majors": ["nursing"]}),  # another major
     7: record(7, deadline="2027-01-01", eligibility=NATIONAL),  # national, soonest deadline
@@ -79,6 +85,8 @@ def test_match_filters_ranks_and_explains(client):
     assert "for computer science majors" in top["why"] and "for first-generation students" in top["why"]
     assert top["check_eligibility"][0] == "citizenship us_citizen"
     assert "also requires: Sample: enrolled in 12 hours" in top["check_eligibility"]
+    open_to_all = {r["key"]: r["open_to_all_majors"] for r in body["results"]}
+    assert open_to_all == {key(1): False, key(3): True, key(7): True}  # 3 and 7 list no majors
 
 
 def test_sort_by_deadline_puts_unknown_last(client):
@@ -104,6 +112,11 @@ def test_detail_includes_expired_and_inactive_with_flags(client):
     assert client.get("/scholarships/uhf:https://sample.example.com/none").status_code == 404
 
 
-def test_health_counts_active_scholarships(client):
+def test_health_counts_only_live_scholarships_per_source(client):
     response = client.get("/health")
-    assert response.status_code == 200 and response.json()["active_scholarships"] == 6
+    body = response.json()
+    # Live = what /match can show: 1, 3, 5, 6, 7. Not 2 (deadline passed) or 4 (inactive).
+    assert response.status_code == 200 and body["active_scholarships"] == 5
+    assert body["live_by_source"] == {"uhf": 4, "tmcf": 1}  # pvamu's only record is inactive
+    assert body["sources"] == 2
+    assert body["last_updated"] is not None

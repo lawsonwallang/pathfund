@@ -2,13 +2,14 @@
 embedding model. They check routing, input validation, response shapes, status codes
 and CORS. The real Searcher is tested against Postgres in test_api_db.py."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api import main
 from api.searcher import SearchUnavailable
+from validation.normalize import normalize_major
 
 KEY = "uhf:https://sample.example.com/opportunities/1"
 
@@ -25,6 +26,7 @@ RESULT = {
     "locality": "school",
     "why": ["for students at your school, University of Houston"],
     "check_eligibility": ["citizenship us_citizen"],
+    "open_to_all_majors": False,
 }
 
 DETAIL = {
@@ -71,7 +73,15 @@ class FakeSearcher:
 
     def health(self):
         self._check()
-        return {"status": "ok", "database": "ok", "active_scholarships": 409, "model": "fake"}
+        return {
+            "status": "ok",
+            "database": "ok",
+            "active_scholarships": 409,
+            "sources": 4,
+            "live_by_source": {"pvamu": 276, "uhd": 103, "tsu": 29, "uhf": 1},
+            "last_updated": datetime(2026, 12, 12, 18, 12, tzinfo=UTC),
+            "model": "fake",
+        }
 
 
 @pytest.fixture
@@ -158,12 +168,37 @@ def test_unknown_key_is_404(client):
     assert response.status_code == 404 and response.json() == {"detail": "no scholarship with that key"}
 
 
+# --- GET /majors ---------------------------------------------------------------------------
+
+
+def test_majors_lists_the_canonical_majors_sorted(client):
+    response = client.get("/majors")
+    majors = response.json()["majors"]
+    assert response.status_code == 200 and majors == sorted(majors)
+    assert {"computer science", "mathematics", "nursing"} <= set(majors)
+    assert "cs" not in majors and "math" not in majors  # aliases are inputs, not choices
+
+
+def test_every_major_choice_survives_normalization_unchanged(client):
+    # What the site sends is exactly what matching compares against.
+    for major in client.get("/majors").json()["majors"]:
+        assert normalize_major(major) == major
+
+
+def test_majors_needs_no_database():
+    with TestClient(main.create_app(lambda: FakeSearcher(database_up=False))) as c:
+        assert c.get("/majors").status_code == 200
+
+
 # --- GET /health and a database outage -----------------------------------------------------
 
 
 def test_health(client):
     response = client.get("/health")
-    assert response.status_code == 200 and response.json()["active_scholarships"] == 409
+    body = response.json()
+    assert response.status_code == 200 and body["active_scholarships"] == 409
+    assert body["sources"] == 4 and body["last_updated"] == "2026-12-12T18:12:00Z"
+    assert body["live_by_source"] == {"pvamu": 276, "uhd": 103, "tsu": 29, "uhf": 1}
 
 
 @pytest.mark.parametrize(

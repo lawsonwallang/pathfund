@@ -1,7 +1,7 @@
 """Request and response shapes for the API. Pydantic checks every request against
 these before any code runs, and FastAPI answers 422 with the reason when one fails."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
@@ -60,6 +60,13 @@ class ScholarshipResult(BaseModel):
     locality: Literal["school", "city", "county", "state", "national"]
     why: list[str]  # plain-language reasons it fits
     check_eligibility: list[str]  # what the student should confirm themselves
+    open_to_all_majors: bool  # the scholarship lists no major restriction
+
+
+class Majors(BaseModel):
+    """The majors a profile can choose from: the canonical names matching compares against."""
+
+    majors: list[str]
 
 
 class MatchResponse(BaseModel):
@@ -104,5 +111,8 @@ class Health(BaseModel):
 
     status: Literal["ok"]
     database: Literal["ok"]
-    active_scholarships: int
+    active_scholarships: int  # live: active, and the deadline is today or later (or unknown)
+    sources: int  # sources with at least one live scholarship
+    live_by_source: dict[str, int]  # live scholarships per source id; a source with none is absent
+    last_updated: datetime | None  # latest last_seen_at (the last load); None if the table is empty
     model: str

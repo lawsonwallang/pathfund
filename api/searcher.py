@@ -79,6 +79,7 @@ class Searcher:
                     "locality": r["locality"],
                     "why": matching.why_it_matches(r, student),
                     "check_eligibility": matching.check_notes(r),
+                    "open_to_all_majors": not r["majors"],
                 }
                 for r in rows
             ],
@@ -99,14 +100,25 @@ class Searcher:
         return {**row, "expired": row["deadline"] is not None and row["deadline"] < self.today()}
 
     def health(self):
-        """Database status and the number of scholarships /match can show."""
+        """Database status; live scholarships (ones /match can show: active, deadline today or
+        later or unknown) in total and per source; and when the data was last loaded."""
+        live = matching.TABLES["real"]["visible"]  # the same rule /match uses
 
         def work(conn):
-            return conn.execute("SELECT count(*) FROM scholarships WHERE active").fetchone()[0]
+            per_source = conn.execute(
+                f"SELECT s.source, count(*) FROM scholarships s WHERE {live} GROUP BY s.source",
+                {"today": self.today()},
+            ).fetchall()
+            last_updated = conn.execute("SELECT max(last_seen_at) FROM scholarships").fetchone()[0]
+            return dict(per_source), last_updated
 
+        live_by_source, last_updated = self._run(work)
         return {
             "status": "ok",
             "database": "ok",
-            "active_scholarships": self._run(work),
+            "active_scholarships": sum(live_by_source.values()),
+            "sources": len(live_by_source),
+            "live_by_source": live_by_source,
+            "last_updated": last_updated,
             "model": matching.MODEL_NAME,
         }

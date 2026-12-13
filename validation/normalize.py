@@ -101,6 +101,8 @@ def normalize_schools(schools, unrecognized=None, generic=None):
 # --- majors -----------------------------------------------------------------------
 
 # canonical (lowercase) -> other ways it is written (compared lowercase).
+# Every key is a canonical major; GET /majors lists them as the website's choices, so
+# add a new major here (with [] if it has no aliases). Only aliases change normalization.
 MAJOR_ALIASES = {
     "computer science": ["cs", "comp sci", "compsci", "computer sciences", "computer sci"],
     "mathematics": ["math", "maths"],
@@ -108,6 +110,49 @@ MAJOR_ALIASES = {
     "information technology": ["it", "info tech"],
     "accounting": ["accountancy"],
     "pharmacy": ["pharmd", "pharm.d."],
+    "agriculture": [],
+    "applied statistics": [],
+    "architecture": [],
+    "art": [],
+    "biology": [],
+    "biotechnology": [],
+    "business": [],
+    "chemical engineering": [],
+    "chemistry": [],
+    "civil engineering": [],
+    "communication studies": [],
+    "computer engineering": [],
+    "criminal justice": [],
+    "data analytics": [],
+    "data science": [],
+    "economics": [],
+    "education": [],
+    "electrical engineering": [],
+    "engineering": [],
+    "engineering technology": [],
+    "english": [],
+    "finance": [],
+    "fine arts": [],
+    "geosciences": [],
+    "health": [],
+    "history": [],
+    "interdisciplinary studies": [],
+    "kinesiology": [],
+    "law": [],
+    "management": [],
+    "marketing": [],
+    "mechanical engineering": [],
+    "music": [],
+    "nursing": [],
+    "physics": [],
+    "political science": [],
+    "psychology": [],
+    "public health": [],
+    "social work": [],
+    "sociology": [],
+    "special education": [],
+    "technical communication": [],
+    "theatre": [],
 }
 _MAJOR_LOOKUP = {alias: canonical for canonical, aliases in MAJOR_ALIASES.items() for alias in aliases}
 # "College of Pharmacy" -> "pharmacy"; "nursing majors" -> "nursing"
@@ -119,6 +164,11 @@ def normalize_major(major):
     m = re.sub(r"\s+", " ", major.strip().lower())
     m = _MAJOR_SUFFIX.sub("", _MAJOR_PREFIX.sub("", m))
     return _MAJOR_LOOKUP.get(m, m)
+
+
+def canonical_majors():
+    """Every canonical major (the keys of MAJOR_ALIASES), sorted A-Z."""
+    return sorted(MAJOR_ALIASES)
 
 
 def normalize_majors(majors):

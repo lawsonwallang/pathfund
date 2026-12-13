@@ -34,3 +34,24 @@ jobs:
       - run: pip install "$(grep '^ruff==' requirements.txt)"
       - run: ruff check --output-format=github .   # errors show as annotations on the PR
       - run: ruff format --check .
+
+  # The website (web/): lint, format check, typecheck, unit tests and a production build.
+  # Needs no API: the types in src/lib/api-types.ts are generated and committed.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"              # Vercel's default; matches "engines" in web/package.json
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -17,7 +17,7 @@ Extraction accuracy: 93.3% across 13 fields on a 15-record hand-labeled holdout 
 | 3 | Store embeddings in PostgreSQL with pgvector | Done |
 | 4 | Scrape real listings, extract eligibility with an LLM, validate + deduplicate | In progress |
 | 5 | FastAPI backend: match, scholarship details, health | In progress |
-| 6 | Simple web frontend | |
+| 6 | Website (Next.js, `web/`) | In progress |
 
 ## Run it
 
@@ -49,15 +49,35 @@ Open http://localhost:8000/docs to try every endpoint in the browser.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /match?sort=relevance&limit=10` | Body: a student profile (`school`, `level`, `majors`, `gpa`, `city`, `county`, `state`, `first_gen`, `gender`, `about`; all optional). Returns eligible scholarships ranked by fit, or with `sort=deadline` by soonest deadline (unknown deadlines last), each with its amount, deadline, links, why it matches, and what to check yourself. |
+| `POST /match?sort=relevance&limit=10` | Body: a student profile (`school`, `level`, `majors`, `gpa`, `city`, `county`, `state`, `first_gen`, `gender`, `about`; all optional). Returns eligible scholarships ranked by fit, or with `sort=deadline` by soonest deadline (unknown deadlines last), each with its amount, deadline, links, why it matches, what to check yourself, and `open_to_all_majors` (no major restriction). |
 | `GET /scholarships/{key}` | One scholarship by its key (from `/match`), including ones no longer listed (`active: false`) or past their deadline (`expired: true`). |
-| `GET /health` | 200 with the number of active scholarships, or 503 if the database is down. |
+| `GET /majors` | The canonical majors (the keys of `MAJOR_ALIASES` in `validation/normalize.py`), which the website's major picker offers. Loosely written majors ("CS") still work in `/match`. |
+| `GET /health` | 200 with the number of live scholarships (what `/match` can show: active, deadline today or later or unknown), the count per source (`live_by_source`), how many sources have any, and when the data was last loaded (`last_updated`); 503 if the database is down. |
 
 Names can be written loosely ("UH", "CS", "Harris County"): they're normalized with the same tables used to clean scholarships. Input is checked before anything runs (for example GPA must be 0 to 5, `level` is `undergraduate` or `graduate`, `state` is two letters); a bad request gets a 422 saying which field is wrong.
 
 **Privacy:** a profile sent to `/match` is used only to run that search. It is never logged or stored; the server log shows only the method, path and status code.
 
-A future frontend can call the API from the browser: set `PATHFUND_CORS_ORIGINS` to its address (comma-separated; default `http://localhost:5173,http://localhost:3000`).
+The website calls the API from the browser, so the API must allow its address: set `PATHFUND_CORS_ORIGINS` (comma-separated; default `http://localhost:5173,http://localhost:3000`, which already covers the site's dev server). For a deployed site add its URL, e.g. `PATHFUND_CORS_ORIGINS=https://pathfund.vercel.app`.
+
+## Run the website (milestone 6)
+
+Needs Node 26 (what Vercel uses by default) and the API running (above).
+
+```bash
+cd web
+cp .env.example .env.local        # NEXT_PUBLIC_API_URL=http://localhost:8000
+npm install
+npm run dev                       # http://localhost:3000
+```
+
+| Command (in `web/`) | What it does |
+|---|---|
+| `npm run lint` / `npm run format:check` / `npm run typecheck` / `npm test` / `npm run build` | What CI runs |
+| `npm run format` | Format with Prettier |
+| `npm run gen:api` | Regenerate `src/lib/api-types.ts` from the running API's `/openapi.json` (after any API change) |
+
+The profile you enter stays in that browser tab (sessionStorage) and is sent only to `POST /match`. It is free to host on Vercel's hobby plan: set the project root to `web/` and `NEXT_PUBLIC_API_URL` to wherever the API runs. The API, Postgres and the embedding model need their own host.
 
 ## How it works
 
