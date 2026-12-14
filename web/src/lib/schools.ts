@@ -41,8 +41,13 @@ function portal(
   return { label, initials, logo, school, kind: "school portal" };
 }
 
-function other(label: string, initials: string, kind: SourceInfo["kind"]): SourceInfo {
-  return { label, initials, logo: null, school: null, kind };
+function other(
+  label: string,
+  initials: string,
+  kind: SourceInfo["kind"],
+  logo: string | null = null,
+): SourceInfo {
+  return { label, initials, logo, school: null, kind };
 }
 
 export const SOURCES: Record<string, SourceInfo> = {
@@ -50,14 +55,14 @@ export const SOURCES: Record<string, SourceInfo> = {
   uh: portal("University of Houston", "UH", "uh", "uh.svg"),
   "uh-cs": portal("UH Computer Science", "UH", "uh", "uh.svg"),
   uhd: portal("UH-Downtown", "UHD", "uhd", "uhd.svg"),
-  pvamu: portal("Prairie View A&M", "PV", "pvamu"), // logo is non-free on Wikipedia, not on Commons
+  pvamu: portal("Prairie View A&M", "PV", "pvamu", "pvamu.png"),
   tsu: portal("Texas Southern", "TSU", "tsu", "tsu.svg"),
-  txstate: portal("Texas State", "TXST", "txstate"), // logo is non-free on Wikipedia, not on Commons
+  txstate: portal("Texas State", "TXST", "txstate", "txstate.png"),
   utsa: portal("UT San Antonio", "UTSA", "utsa", "utsa.svg"),
   shsu: portal("Sam Houston State", "SHSU", "shsu", "shsu.svg"),
   twu: portal("Texas Woman's", "TWU", "twu", "twu.png"),
   utexas: portal("UT Austin", "UT", "utexas", "utexas.svg"),
-  tmcf: other("Thurgood Marshall College Fund", "TM", "national"), // no logo on its Wikipedia page
+  tmcf: other("Thurgood Marshall College Fund", "TM", "national", "tmcf.png"),
   ghcf: other("Greater Houston Community Foundation", "GH", "foundation"),
   rodeohouston: other("RodeoHouston", "RH", "foundation"),
   thecb: other("Texas Higher Education Coordinating Board", "TX", "state"),

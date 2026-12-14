@@ -18,7 +18,9 @@ describe("schoolsWithListings", () => {
 describe("sourceInfo", () => {
   it("shares the UH logo across UH's sources and falls back to initials", () => {
     expect(sourceInfo("uh-cs").logo).toBe("uh.svg");
-    expect(sourceInfo("pvamu")).toMatchObject({ logo: null, initials: "PV" });
+    expect(sourceInfo("pvamu").logo).toBe("pvamu.png");
+    expect(sourceInfo("tmcf").logo).toBe("tmcf.png");
+    expect(sourceInfo("ghcf")).toMatchObject({ logo: null, initials: "GH" });
     expect(sourceInfo("newsource")).toMatchObject({ label: "newsource", initials: "NEW" });
   });
 });

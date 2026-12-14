@@ -9,22 +9,22 @@ const INITIALS = {
   24: { short: "text-[9px]", long: "text-[7.5px]" },
 } as const;
 
-/** The square mark for a source. A logo sits on a light tile in both themes (dark logos
- * would vanish on the dark background), gray until the row is hovered, slightly dimmed
- * in dark mode. Without a logo, the source's initials in mono. Decorative: the source
- * name is always written next to it. */
+/** The square mark for a source. A logo shows in full colour on a white tile in both
+ * themes (maroon, navy and black logos would vanish on the dark background), fitted
+ * inside the tile without stretching. Without a logo, the source's initials in mono.
+ * Decorative: the source name is always written next to it. */
 export function SchoolMark({ info, size }: { info: SourceInfo; size: 20 | 24 }) {
   const box = `${BOX[size]} flex shrink-0 items-center justify-center overflow-hidden border border-line`;
   if (info.logo) {
     return (
-      <span aria-hidden="true" className={`${box} bg-white p-px dark:opacity-85`}>
+      <span aria-hidden="true" className={`${box} bg-white p-px`}>
         <Image
           src={`/logos/${info.logo}`}
           alt=""
           width={size}
           height={size}
           unoptimized
-          className="size-full object-contain grayscale transition group-hover:grayscale-0"
+          className="size-full object-contain"
         />
       </span>
     );

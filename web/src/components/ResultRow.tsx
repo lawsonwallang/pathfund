@@ -43,7 +43,7 @@ export function ResultRow({ result, today }: { result: ScholarshipResult; today:
   const amount = amountLabel(result);
 
   return (
-    <li className="group relative border-t border-line py-4 first:border-t-0">
+    <li className="relative border-t border-line py-4 first:border-t-0">
       <div className="result-grid">
         <span className="hidden pt-0.5 [grid-area:mark] sm:block">
           <SchoolMark info={info} size={24} />
