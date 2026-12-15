@@ -24,7 +24,12 @@ SCHOOL_ALIASES = {
     "University of Houston-Victoria": ["UHV", "UH-Victoria"],
     "Prairie View A&M University": ["PVAMU", "Prairie View A&M", "Prairie View"],
     "Texas Southern University": ["TSU", "Texas Southern"],
-    "Texas State University": ["Texas State", "TXST", "Texas State University-San Marcos"],
+    "Texas State University": [
+        "Texas State",
+        "TXST",
+        "Texas State University-San Marcos",
+        "Southwest Texas State University",  # its name until 2003
+    ],
     "The University of Texas at San Antonio": ["UTSA", "UT San Antonio"],
     "Sam Houston State University": ["SHSU", "Sam Houston State", "Sam Houston"],
     "Texas Woman's University": ["TWU", "Texas Woman's"],

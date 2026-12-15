@@ -13,6 +13,7 @@ makes no LLM calls, and writes (all git-ignored, local only):
     data/clean/report.txt          the report printed at the end
 
 Order: drop rules (validation/rules.py) -> normalize kept records (validation/normalize.py)
+-> study-at schools (an outside award's destination moves from schools to "study_at")
 -> implicit source schools -> dedupe. Each kept record's "schools_source" says where its
 schools came from: "text" (extracted), "source" (inferred from the university site that
 lists it; see rules.source_schools) or null (no school restriction). Extraction flags stay
@@ -27,7 +28,14 @@ from pathlib import Path
 
 import extract
 from validation.normalize import normalize_eligibility
-from validation.rules import REASONS, dedupe, drop_reason, resolve_deadline, source_schools
+from validation.rules import (
+    REASONS,
+    dedupe,
+    drop_reason,
+    resolve_deadline,
+    source_schools,
+    study_at_schools,
+)
 
 DATA = Path(__file__).resolve().parent / "data"
 DEFAULT_EXTRACTED = extract.output_path(extract.ALL_MODEL, sample_name=extract.ALL_NAME)
@@ -85,6 +93,7 @@ def base_record(result, scraped):
             "deadline": None,
             "deadline_source": None,
             "schools_source": None,
+            "study_at": None,
             "notes": [],
             "original": {},
             "duplicates_dropped": [],
@@ -104,6 +113,7 @@ def clean(extracted, scraped_by_key, today, source_order):
         "generic_schools": Counter(),
         "duplicates": Counter(),
         "schools_source": Counter(),
+        "study_at": 0,
     }
     kept, dropped = [], []
     for result in extracted:
@@ -139,6 +149,12 @@ def clean(extracted, scraped_by_key, today, source_order):
         )
         for field in record["original"]:
             stats["normalized"][field] += 1
+        # Gates Cambridge names Cambridge because winners study there: not a restriction.
+        study_at = study_at_schools(source, record.get("section"), record["eligibility"], record["flags"])
+        if study_at:
+            record["eligibility"]["schools"], record["study_at"] = [], study_at
+            record["notes"].append(f"{', '.join(study_at)}: where the winner studies, not a requirement")
+            stats["study_at"] += 1
         # No school named in the text: the university site it's listed on is the restriction.
         inferred = source_schools(source, record.get("section"), record["eligibility"], record["flags"])
         if inferred:
@@ -172,6 +188,7 @@ SHORT = {
     "no_scraped_record": "no_scr",
     "extraction_failed": "failed",
     "ended": "ended",
+    "directory_not_scholarship": "dir",
     "not_current_students": "not_cur",
     "community_college_only": "cc_only",
     "deadline_passed": "deadline",
@@ -225,6 +242,7 @@ def format_report(stats, waiting, input_path, today, source_order):
         f"Schools (kept records before dedupe): from the text {src['text']}, inferred from the source "
         f"{src['source']}, no restriction {src['none']}"
     )
+    lines.append(f"Study-at awards (destination school is not a restriction): {stats['study_at']}")
     generic = stats["generic_schools"]
     if generic:
         lines.append(

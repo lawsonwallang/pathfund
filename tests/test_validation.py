@@ -27,6 +27,7 @@ from validation.rules import (
     name_key,
     resolve_deadline,
     source_schools,
+    study_at_schools,
 )
 
 TODAY = date(2026, 12, 11)
@@ -148,6 +149,34 @@ def test_deadline_passed_today_future_and_unknown():
 def test_ended_listing_is_dropped():
     _, dropped, _ = one(scraped(1, listing_status="ended"))
     assert dropped[0]["reason"] == "ended"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Bold.org Undergraduate Scholarships",
+        "Fastweb",
+        "Scholarships.com",
+        "CareerOneStop Scholarship Finder",
+        "College Greenlight",
+        "StudentScholarships.Org",
+        "StudentScholarshipSearch",
+        "Peterson’s College Prep Scholarships",  # curly apostrophe
+        "Best Colleges - Sample: Scholarships for Students",
+        "Study.com - Sample: Scholarships",
+        "Access Scholarships",
+    ],
+)
+def test_scholarship_directories_are_dropped(name):
+    kept, dropped, stats = one(scraped(1, name=name, section="external"))
+    assert not kept and dropped[0]["reason"] == "directory_not_scholarship"
+    assert stats["reasons"]["directory_not_scholarship"] == 1
+
+
+@pytest.mark.parametrize("name", ["Sample: Student Scholarship Award", "Sample: Best College Essay Prize"])
+def test_award_names_that_only_look_like_directories_are_kept(name):
+    kept, _, _ = one(scraped(1, name=name))
+    assert len(kept) == 1
 
 
 def test_first_matching_reason_wins():
@@ -511,6 +540,42 @@ def test_clean_marks_where_schools_came_from():
     assert by_n["4"]["schools_source"] == "source" and by_n["4"]["original"]["schools"] == ["University"]
     assert stats["schools_source"] == Counter({"source": 2, "text": 1, "none": 1})
     assert stats["generic_schools"] == Counter({"University": 1})
+
+
+def test_old_texas_state_name_is_an_alias():
+    assert canonical_schools("Southwest Texas State University") == ["Texas State University"]
+
+
+def test_outside_award_naming_only_another_school_is_a_destination():
+    assert study_at_schools("pvamu", "external", eligibility(schools=["Sample University"])) == [
+        "Sample University"
+    ]
+
+
+def test_study_at_leaves_real_restrictions_alone():
+    other = eligibility(schools=["Sample University"])
+    assert study_at_schools("pvamu", "main", other) is None  # the school's own award
+    assert study_at_schools("ghcf", "external", other) is None  # not a university site
+    assert study_at_schools("pvamu", "external", other, ["schools: Sample flag"]) is None
+    assert study_at_schools("pvamu", "external", eligibility(schools=None)) is None
+    own = eligibility(schools=["Prairie View A&M University", "Sample University"])
+    assert study_at_schools("pvamu", "external", own) is None  # names the listing's school
+
+
+def test_clean_moves_the_destination_out_of_schools():
+    records = [
+        ("pvamu", scraped(1, section="external"), eligibility(schools=["Sample University"]), []),
+        ("pvamu", scraped(2, section="external"), eligibility(schools=["PVAMU"]), []),
+    ]
+    kept, _, stats = run_clean(records)
+    by_n = {r["url"].rsplit("/", 1)[1]: r for r in kept}
+    assert by_n["1"]["eligibility"]["schools"] == [] and by_n["1"]["schools_source"] is None
+    assert by_n["1"]["study_at"] == ["Sample University"]
+    assert "Sample University: where the winner studies" in by_n["1"]["notes"][0]
+    # Checked after normalizing, so "PVAMU" is recognized as the listing's own school.
+    assert by_n["2"]["eligibility"]["schools"] == ["Prairie View A&M University"]
+    assert by_n["2"]["study_at"] is None and by_n["2"]["schools_source"] == "text"
+    assert stats["study_at"] == 1
 
 
 def test_report_shows_school_sources_and_generic_names():

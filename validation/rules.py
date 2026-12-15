@@ -17,6 +17,7 @@ REASONS = [
     "no_scraped_record",  # an extracted record whose scraped record is gone
     "extraction_failed",  # no answer from the model
     "ended",  # the listing itself says ended
+    "directory_not_scholarship",  # a scholarship search site, not one award (DIRECTORY_NAMES)
     "not_current_students",  # only for high school seniors / incoming freshmen, or for faculty/staff
     "community_college_only",  # Pathfund focuses on university students
     "deadline_passed",
@@ -24,6 +25,29 @@ REASONS = [
 ]
 
 NOT_YET_ENROLLED = {"high_school_senior", "incoming_freshman"}
+
+# Scholarship search sites and directories that schools list next to real awards (UTSA's
+# external section has many). Each is a lowercase piece of the listing's name, compared
+# with name_key(), so "Peterson’s College Prep Scholarships" matches "peterson's".
+DIRECTORY_NAMES = [
+    "bold.org",
+    "fastweb",
+    "scholarships.com",
+    "careeronestop",
+    "college greenlight",
+    "studentscholarships.org",
+    "studentscholarshipsearch",
+    "peterson's",
+    "best colleges",
+    "study.com",
+    "access scholarships",
+]
+
+
+def directory_reason(scraped):
+    """directory_not_scholarship when the listing's name names a search site, else None."""
+    key = name_key(scraped.get("name"))
+    return "directory_not_scholarship" if any(d in key for d in DIRECTORY_NAMES) else None
 
 
 def audience_reason(eligibility):
@@ -113,7 +137,7 @@ def drop_reason(scraped, eligibility, deadline, today):
         return "extraction_failed"
     if scraped.get("listing_status") == "ended":
         return "ended"
-    reason = audience_reason(eligibility) or level_reason(eligibility)
+    reason = directory_reason(scraped) or audience_reason(eligibility) or level_reason(eligibility)
     if reason:
         return reason
     if deadline is not None and deadline < today:  # due today is still open
@@ -156,7 +180,7 @@ SOURCE_SCHOOLS = {
     "tmcf": TMCF_MEMBER_SCHOOLS,
 }
 # A source's "external" section lists outside awards (open beyond the school): no restriction.
-NO_SOURCE_SCHOOL_SECTIONS = {"external"}
+OUTSIDE_AWARD_SECTIONS = {"external"}
 
 
 def source_schools(source, section, eligibility, flags=()):
@@ -165,12 +189,30 @@ def source_schools(source, section, eligibility, flags=()):
     Only when the extracted schools are empty: explicitly extracted schools always win.
     Never for the external section, a source with no school (ghcf, thecb, ...), a
     flagged schools value, or a malformed one (flag, never fix)."""
-    if section in NO_SOURCE_SCHOOL_SECTIONS or source not in SOURCE_SCHOOLS:
+    if section in OUTSIDE_AWARD_SECTIONS or source not in SOURCE_SCHOOLS:
         return None
     schools = eligibility.get("schools")
     if schools not in (None, []) or any(f.startswith("schools:") for f in flags):
         return None
     return list(SOURCE_SCHOOLS[source])
+
+
+def study_at_schools(source, section, eligibility, flags=()):
+    """The schools that are where the winner goes to study, or None (a real restriction).
+
+    A university lists outside awards in its external section for its own students. When
+    such an award names only other schools (Gates Cambridge -> University of Cambridge,
+    Knight-Hennessy -> Stanford), those schools are the destination, not where the student
+    must be enrolled now. Kept as a restriction: a value that names the listing's own
+    school, a non-university source, and a flagged or malformed schools value."""
+    if section not in OUTSIDE_AWARD_SECTIONS or source not in SOURCE_SCHOOLS:
+        return None
+    schools = eligibility.get("schools")
+    if not isinstance(schools, list) or not schools or any(f.startswith("schools:") for f in flags):
+        return None
+    if set(schools) & set(SOURCE_SCHOOLS[source]):
+        return None
+    return list(schools)
 
 
 _YEAR_PREFIX = re.compile(r"^\d{4}\s*[-–]\s*\d{2,4}\s+")

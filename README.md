@@ -77,7 +77,42 @@ npm run dev                       # http://localhost:3000
 | `npm run format` | Format with Prettier |
 | `npm run gen:api` | Regenerate `src/lib/api-types.ts` from the running API's `/openapi.json` (after any API change) |
 
-The profile you enter stays in that browser tab (sessionStorage) and is sent only to `POST /match`. It is free to host on Vercel's hobby plan: set the project root to `web/` and `NEXT_PUBLIC_API_URL` to wherever the API runs. The API, Postgres and the embedding model need their own host.
+The profile you enter stays in that browser tab (sessionStorage) and is sent only to `POST /match`. To put it online, see [Deploy](#deploy-free-no-credit-card).
+
+## Deploy (free, no credit card)
+
+Two Vercel Hobby projects from this repo (the API and the website) plus a Neon Free database (Postgres with pgvector). Vercel Hobby is for personal, non-commercial use only.
+
+**Why this fits** (measured 2026-12-14): the API's Linux packages unpack to about 206 MB (267 MB with everything in `requirements.txt`), plus 64 MB for the model, under Vercel's 500 MB limit for Python. Peak memory is about 253 MiB during `/match` (the limit is 2 GB). The `scholarships` table is 6.5 MB (Neon Free gives 1 GB).
+
+**1. Database (Neon).** Create a project in AWS us-east-1, close to Vercel's default function region (`iad1`). Neon shows two connection strings. Add `?sslmode=require` to both if it isn't already there:
+- **direct**: for `migrate.py` and `load_clean.py`
+- **pooled** (host ends in `-pooler`): for the API, which opens one connection per request
+
+```bash
+DATABASE_URL='<direct string>' python migrate.py      # creates the vector extension and tables
+DATABASE_URL='<direct string>' python load_clean.py   # embeds on your machine, upserts to Neon
+```
+
+Never run `pytest` with `DATABASE_URL` set to Neon: the database tests would create their temporary schema there. Without `DATABASE_URL`, everything uses local Postgres (`dbname=pathfund`), as before.
+
+**2. API (Vercel project, root = repo root).** `pyproject.toml` `[tool.vercel]` points Vercel at `api.main:app`. Its build step (`vercel_build.py`) downloads the model into `model_cache/`. `vercel.json` bundles that folder and leaves out `web/`, `tests/` and `data/`. `.python-version` asks for Python 3.14, the version CI uses. Set these environment variables in the dashboard:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | the **pooled** Neon string |
+| `PATHFUND_CORS_ORIGINS` | the website's URL, e.g. `https://<frontend>.vercel.app` |
+| `FASTEMBED_CACHE_PATH` | `model_cache` |
+| `HF_HUB_OFFLINE` | `1` (load the bundled model; never download it at a cold start) |
+
+**3. Website (second Vercel project, root = `web/`).** Set `NEXT_PUBLIC_API_URL` to the API's URL. Next.js reads it at build time, so redeploy after changing it. Then set `PATHFUND_CORS_ORIGINS` on the API to the website's URL and redeploy the API. Preview deployments get other URLs, so CORS blocks them.
+
+**Check on the first deploy** (the Vercel docs don't settle these):
+- The build log installs from `requirements.txt` and detects FastAPI. `pyproject.toml` has no `[project]` table on purpose.
+- The function includes `model_cache/` and is under 500 MB.
+- `/health` answers. If the model isn't found, try `FASTEMBED_CACHE_PATH=/var/task/model_cache`.
+
+**Daily update.** The pipeline stays on your machine, because `data/` and the Gemini key are local: scrape, `python extract.py --all`, `python validate_clean.py`, then `DATABASE_URL='<direct string>' python load_clean.py`. If you skip a day nothing breaks: expired awards are hidden at search time. Don't add an uptime pinger. Neon sleeps after 5 idle minutes, and its free compute hours run out if it never does.
 
 ## How it works
 

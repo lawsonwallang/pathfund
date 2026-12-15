@@ -15,3 +15,13 @@ select = [
     "B",    # bugbear: likely bugs (e.g. zip() without strict=)
     "SIM",  # simplify: needlessly complex code
 ]
+
+# Vercel (the API's host; see README "Deploy"). The FastAPI app lives in api/main.py,
+# which isn't one of Vercel's default entrypoint names, so name it here. The build step
+# downloads the embedding model into model_cache/ (bundled by vercel.json).
+# Dependencies come from requirements.txt; there is deliberately no [project] table.
+[tool.vercel]
+entrypoint = "api.main:app"
+
+[tool.vercel.scripts]
+build = "python vercel_build.py"
