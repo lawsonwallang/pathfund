@@ -134,10 +134,8 @@ def test_unused_folders_finds_installed_packages_without_importing_them(tmp_path
     }
 
 
-def test_pruned_folders_are_also_in_vercel_json_exclude_files():
+def test_vercel_json_exclude_files_fits_vercels_limit_and_leaves_out_project_folders():
     spec = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["functions"]["api/main.py"]
+    assert len(spec["excludeFiles"]) <= 256  # Vercel's schema rejects a longer one
     patterns = set(spec["excludeFiles"].strip("{}").split(","))
-    expected = {f"**/{name}/**" for name in vercel_build.UNUSED_PACKAGES}
-    expected |= {f"**/{package}/{sub}/**" for package, sub in vercel_build.UNUSED_SUBFOLDERS}
-    expected.add(f"**/{vercel_build.TESTS_OF}/**/tests/**")
-    assert expected <= patterns
+    assert {"web/**", "tests/**", "data/**"} <= patterns

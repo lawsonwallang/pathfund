@@ -11,8 +11,8 @@ left in the dashboard would block this download. The build turns the offline fla
 own process only.
 
 On Vercel only (VERCEL=1), it then deletes the installed folders the API never loads
-(prune_unused), the same list vercel.json's excludeFiles leaves out, in case those globs don't
-reach installed packages; the function must stay under 225 MB. Locally nothing is deleted.
+(prune_unused), so they aren't bundled; the function must stay under 225 MB. vercel.json's
+excludeFiles can't do this: Vercel rejects one longer than 256 characters. Locally nothing is deleted.
 
 Locally: `python vercel_build.py` fills model_cache/ (git-ignored, about 67 MB); the API needs
 it (`uvicorn api.main:app`).
@@ -31,8 +31,7 @@ OFFLINE_FLAGS = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
 
 
 # Installed folders the API never loads (a runtime-only install with them deleted serves /match).
-# Keep in step with vercel.json excludeFiles (a test checks it). huggingface_hub is used only by
-# download_model, which is done by the time these are deleted.
+# huggingface_hub is used only by download_model, which is done by the time these are deleted.
 UNUSED_PACKAGES = ("huggingface_hub", "hf_xet", "yaml", "_yaml", "fsspec", "tqdm")
 UNUSED_SUBFOLDERS = (
     ("onnxruntime", "tools"),
