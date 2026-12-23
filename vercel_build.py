@@ -1,6 +1,6 @@
 """Vercel build step for the API: download the embedding model into model_cache/.
 
-Vercel runs this after installing requirements.txt and before bundling the function
+Vercel runs this after installing the pyproject.toml dependencies and before bundling the function
 (pyproject.toml [tool.vercel.scripts] build). vercel.json includes model_cache/** in the
 bundle, and the deployed API reads it through FASTEMBED_CACHE_PATH=model_cache with
 HF_HUB_OFFLINE=1, so a cold start never downloads the model.

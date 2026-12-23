@@ -23,7 +23,7 @@ jobs:
 
   # Lint and format check: fails on any ruff error or any file `ruff format` would change.
   # A separate job, so lint failures show apart from test failures and don't wait for
-  # the heavy dependencies. Installs only the ruff version pinned in requirements.txt.
+  # the heavy dependencies. Installs only the ruff version pinned in pyproject.toml.
   ruff:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install "$(grep '^ruff==' requirements.txt)"
+      - run: pip install "$(grep -oE 'ruff==[0-9.]+' pyproject.toml)"
       - run: ruff check --output-format=github .   # errors show as annotations on the PR
       - run: ruff format --check .
 

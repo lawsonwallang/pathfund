@@ -1,12 +1,2 @@
-fastembed
-numpy
-psycopg[binary]
-requests
-beautifulsoup4
-pytest
-google-genai
-python-dotenv
-fastapi
-uvicorn
-httpx
-ruff==0.17.7
+# Local setup and CI: the dependencies in pyproject.toml plus the dev tools.
+-e .[dev]

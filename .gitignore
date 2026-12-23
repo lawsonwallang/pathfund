@@ -10,3 +10,5 @@ data/labels/
 data/eval/*.full.txt
 data/eval/samples/
 model_cache/
+*.egg-info/
+build/

@@ -1,5 +1,43 @@
-# Tool settings only (Pathfund is run as scripts, not installed as a package).
+# The one list of Python dependencies, plus tool settings.
 # Run before finishing any change:  ruff format . && ruff check --fix . && pytest
+
+[project]
+name = "pathfund"
+version = "0.1.0"
+requires-python = ">=3.14"
+# Only what the API needs at runtime (what api/, matching.py, validation/ and vercel_build.py
+# import). This is all Vercel installs, so keep it small: everything else goes in "dev".
+dependencies = [
+    "fastapi>=0.168.0",
+    "fastembed>=0.9.1",
+    "numpy>=2.5.5",
+    "psycopg[binary]>=3.3.10",  # binary: Vercel's image has no libpq
+    "pydantic>=2.14.4",
+]
+
+[project.optional-dependencies]
+# Tests, lint, the local API server and the data pipeline (scrape, extract). Never deployed.
+# Local setup installs it through requirements.txt (-e .[dev]).
+dev = [
+    "pytest",
+    "ruff==0.17.7",  # pinned: CI's ruff job installs exactly this version
+    "uvicorn",       # local `uvicorn api.main:app`; Vercel runs the app itself
+    "httpx",         # FastAPI's TestClient
+    "requests",
+    "beautifulsoup4",
+    "google-genai",
+    "python-dotenv",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# Pathfund runs as scripts from the repo root, so installing it adds no modules, only the
+# dependencies. Empty lists also turn off package discovery (data/, web/, tests/ ...).
+[tool.setuptools]
+packages = []
+py-modules = []
 
 [tool.ruff]
 line-length = 110
@@ -19,7 +57,7 @@ select = [
 # Vercel (the API's host; see README "Deploy"). The FastAPI app lives in api/main.py,
 # which isn't one of Vercel's default entrypoint names, so name it here. The build step
 # downloads the embedding model into model_cache/ (bundled by vercel.json).
-# Dependencies come from requirements.txt; there is deliberately no [project] table.
+# Vercel installs [project] dependencies from this file, never the dev extra.
 [tool.vercel]
 entrypoint = "api.main:app"
 
