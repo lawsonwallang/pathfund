@@ -103,12 +103,13 @@ Never run `pytest` with `DATABASE_URL` set to Neon: the database tests would cre
 | `DATABASE_URL` | the **pooled** Neon string |
 | `PATHFUND_CORS_ORIGINS` | the website's URL, e.g. `https://<frontend>.vercel.app` |
 | `FASTEMBED_CACHE_PATH` | `model_cache` |
-| `HF_HUB_OFFLINE` | `1` (load the bundled model; never download it at a cold start) |
+| `HF_HUB_OFFLINE` | `1` (load the bundled model; never download it at a cold start). Vercel applies it to the build too, so `vercel_build.py` sets it (and `TRANSFORMERS_OFFLINE`) to `0` for the build step only; the deployed function keeps `1`. |
 
 **3. Website (second Vercel project, root = `web/`).** Set `NEXT_PUBLIC_API_URL` to the API's URL. Next.js reads it at build time, so redeploy after changing it. Then set `PATHFUND_CORS_ORIGINS` on the API to the website's URL and redeploy the API. Preview deployments get other URLs, so CORS blocks them.
 
 **Check on the first deploy** (the Vercel docs don't settle these):
 - The build log installs from `pyproject.toml` (only the five runtime packages, no pytest or google-genai) and detects FastAPI.
+- The build step prints `BAAI/bge-small-en-v1.5 -> .../model_cache`. If it fails with `vercel_build: could not download ...`, the build couldn't reach Hugging Face; the offline flags are already off for the build, so look at the error in brackets.
 - The function includes `model_cache/` and is under 500 MB.
 - `/health` answers. If the model isn't found, try `FASTEMBED_CACHE_PATH=/var/task/model_cache`.
 
