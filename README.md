@@ -42,8 +42,11 @@ You need PostgreSQL running locally with a database called `pathfund` and the [p
 ## Run the API (milestone 5)
 
 ```bash
+python vercel_build.py            # once: downloads the embedding model into model_cache/ (about 67 MB)
 uvicorn api.main:app --reload     # loads the embedding model once, then serves on http://localhost:8000
 ```
+
+The API embeds the profile with `embedder.py` (onnxruntime + tokenizers on the same ONNX file fastembed uses, giving bit-identical vectors), not with fastembed itself, so the deployed function stays small. The loaders and `search.py` still use fastembed.
 
 Open http://localhost:8000/docs to try every endpoint in the browser.
 
@@ -83,7 +86,15 @@ The profile you enter stays in that browser tab (sessionStorage) and is sent onl
 
 Two Vercel Hobby projects from this repo (the API and the website) plus a Neon Free database (Postgres with pgvector). Vercel Hobby is for personal, non-commercial use only.
 
-**Why this fits** (measured 2026-12-14): the API's Linux packages unpack to about 206 MB (267 MB with the `dev` tools too), plus 64 MB for the model, under Vercel's 500 MB limit for Python. Peak memory is about 253 MiB during `/match` (the limit is 2 GB). The `scholarships` table is 6.5 MB (Neon Free gives 1 GB).
+**Why this fits.** The function limit that applies here is **225 MB**: that is what Vercel enforced on our third build ("Total bundle size (247.42 MB) exceeds the maximum function size (225 MB) even after optimizing dependencies"), although the [Python runtime docs](https://vercel.com/docs/functions/runtimes/python) say 500 MB. Everything reachable at build time counts: the installed packages, our source files and `includeFiles` (the model). Vercel does no tree-shaking for Python, so only `excludeFiles` and a short dependency list make it smaller. Sizes measured 2026-12-22 from Linux x86_64 / Python 3.14 wheels; "≈ Vercel" scales our raw total by 0.893, the ratio between Vercel's 247.42 MB and our 277.2 MB measurement of the build that failed:
+
+| | packages | model | raw | ≈ Vercel |
+|---|---|---|---|---|
+| with fastembed (failed) | 210.0 MB | 67.2 MB | 277.2 MB | 247.4 MB |
+| onnxruntime + tokenizers, no excludes | 185.8 MB | 67.2 MB | 253.0 MB | ~226 MB (too big) |
+| **now: onnxruntime + tokenizers + `excludeFiles`** | 154.6 MB | 67.2 MB | 221.8 MB | **~198 MB** |
+
+What's left is mostly onnxruntime (70 MB), numpy (44 MB) and the model (67 MB). Peak memory was about 253 MiB during `/match` with fastembed (measured 2026-12-14; the limit is 2 GB). The `scholarships` table is 6.5 MB (Neon Free gives 1 GB).
 
 **1. Database (Neon).** Create a project in AWS us-east-1, close to Vercel's default function region (`iad1`). Neon shows two connection strings. Add `?sslmode=require` to both if it isn't already there:
 - **direct**: for `migrate.py` and `load_clean.py`
@@ -96,22 +107,23 @@ DATABASE_URL='<direct string>' python load_clean.py   # embeds on your machine, 
 
 Never run `pytest` with `DATABASE_URL` set to Neon: the database tests would create their temporary schema there. Without `DATABASE_URL`, everything uses local Postgres (`dbname=pathfund`), as before.
 
-**2. API (Vercel project, root = repo root).** `pyproject.toml` `[tool.vercel]` points Vercel at `api.main:app`. Vercel installs the API's dependencies from `pyproject.toml` (the `[project]` table: fastapi, fastembed, numpy, psycopg, pydantic). It never installs the `dev` extra (tests, lint, scraping, extraction) or reads `requirements.txt`, which is only for local setup and CI (`-e .[dev]`). The build step (`vercel_build.py`) downloads the model into `model_cache/`. `vercel.json` bundles that folder and leaves out `web/`, `tests/` and `data/`. `.python-version` asks for Python 3.14, the version CI uses. Set these environment variables in the dashboard:
+**2. API (Vercel project, root = repo root).** `pyproject.toml` `[tool.vercel]` points Vercel at `api.main:app`. Vercel installs the API's dependencies from `pyproject.toml` (the `[project]` table: fastapi, huggingface_hub, numpy, onnxruntime, psycopg, pydantic, tokenizers). It never installs the `dev` extra (fastembed, tests, lint, scraping, extraction) or reads `requirements.txt`, which is only for local setup and CI (`-e .[dev]`). The build step (`vercel_build.py`) downloads the model's 5 files, pinned to one revision, into `model_cache/` as plain files. `vercel.json` bundles that folder and leaves out `web/`, `tests/`, `data/` and the installed files the API never loads: huggingface_hub (only the build step uses it) and hf_xet, yaml, fsspec, tqdm (its dependencies), onnxruntime's `tools`/`transformers`/`quantization`/`datasets` folders, numpy's tests and `*.pyi` type stubs. A runtime-only install with those deleted serves `/health` and `/match`. `.python-version` asks for Python 3.14, the version CI uses. Set these environment variables in the dashboard:
 
 | Variable | Value |
 |---|---|
 | `DATABASE_URL` | the **pooled** Neon string |
 | `PATHFUND_CORS_ORIGINS` | the website's URL, e.g. `https://<frontend>.vercel.app` |
-| `FASTEMBED_CACHE_PATH` | `model_cache` |
-| `HF_HUB_OFFLINE` | `1` (load the bundled model; never download it at a cold start). Vercel applies it to the build too, so `vercel_build.py` sets it (and `TRANSFORMERS_OFFLINE`) to `0` for the build step only; the deployed function keeps `1`. |
+
+The API reads the model straight from the bundled `model_cache/` and never contacts Hugging Face, so it needs no model variables. **Delete `FASTEMBED_CACHE_PATH` and `HF_HUB_OFFLINE`** if you set them earlier. Nothing breaks while they're still set: nothing deployed reads `FASTEMBED_CACHE_PATH` anymore (only fastembed did), and `vercel_build.py` sets `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` to `0` for its own download (Vercel applies dashboard variables to the build too). The runtime never imports huggingface_hub, so the flag is ignored there. Tested with both still set.
 
 **3. Website (second Vercel project, root = `web/`).** Set `NEXT_PUBLIC_API_URL` to the API's URL. Next.js reads it at build time, so redeploy after changing it. Then set `PATHFUND_CORS_ORIGINS` on the API to the website's URL and redeploy the API. Preview deployments get other URLs, so CORS blocks them.
 
-**Check on the first deploy** (the Vercel docs don't settle these):
-- The build log installs from `pyproject.toml` (only the five runtime packages, no pytest or google-genai) and detects FastAPI.
-- The build step prints `BAAI/bge-small-en-v1.5 -> .../model_cache`. If it fails with `vercel_build: could not download ...`, the build couldn't reach Hugging Face; the offline flags are already off for the build, so look at the error in brackets.
-- The function includes `model_cache/` and is under 500 MB.
-- `/health` answers. If the model isn't found, try `FASTEMBED_CACHE_PATH=/var/task/model_cache`.
+**Check on the next deploy** (the Vercel docs don't settle these):
+- The build log installs from `pyproject.toml`: onnxruntime and tokenizers, no fastembed, pillow, pytest or google-genai.
+- The build step prints `Qdrant/bge-small-en-v1.5-onnx-Q@aa8f8b06 -> .../model_cache`. If it fails with `vercel_build: could not download ...`, the build couldn't reach Hugging Face; the offline flags are already off for the build, so look at the error in brackets.
+- **The real bundle size.** Add the environment variable `VERCEL_ANALYZE_BUILD_OUTPUT` = `1` (Settings → Environment Variables), redeploy, and open the build log: it then lists the function's size and its largest files. Expect about 198 MB. A build over the limit fails with `LAMBDA_SIZE_EXCEEDED` and the size, as before. Remove the variable once you've looked.
+- **Whether `excludeFiles` reached the installed packages.** The docs only say the glob is "relative to your project root"; they don't say it applies to installed packages. In the analyze output, look for `hf_xet`, `huggingface_hub` or `onnxruntime/transformers`. They shouldn't be there either way, because of a built-in fallback: on Vercel (`VERCEL=1`, which Vercel sets in every build) `vercel_build.py` deletes those same folders from the install after its download and prints `vercel_build: removed N MB of installed files the API never loads` (about 30 MB on Linux, which brings the bundle to ~200 MB even if `excludeFiles` does nothing; it never runs locally, where it prints `not on Vercel`). If they're still listed, Vercel bundles from somewhere the build step didn't touch, and the bundle is about 226 MB, too big: then try Vercel's large functions (beta, up to 5 GB on Fluid compute, `VERCEL_SUPPORT_LARGE_FUNCTIONS`; check that your Hobby project is eligible first).
+- `/health` answers. If it fails with `model_cache has no model_optimized.onnx`, the bundle is missing the model: check `includeFiles` in `vercel.json`.
 
 **Daily update.** The pipeline stays on your machine, because `data/` and the Gemini key are local: scrape, `python extract.py --all`, `python validate_clean.py`, then `DATABASE_URL='<direct string>' python load_clean.py`. If you skip a day nothing breaks: expired awards are hidden at search time. Don't add an uptime pinger. Neon sleeps after 5 idle minutes, and its free compute hours run out if it never does.
 

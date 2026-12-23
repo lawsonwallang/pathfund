@@ -28,16 +28,17 @@ class Searcher:
     """Runs matches against the real scholarships table.
 
     connect:     a function returning a new psycopg connection (tests point it at a temp schema)
-    embed_query: text -> vector; default loads the fastembed model once, here
+    embed_query: text -> vector; default loads the model once, here (embedder.OnnxEmbedder:
+                 fastembed's model and steps without fastembed, from model_cache/)
     today:       a function returning the date deadlines are judged against
     """
 
     def __init__(self, connect=None, embed_query=None, today=date.today):
         self.connect = connect or (lambda: psycopg.connect(matching.DATABASE_URL))
         if embed_query is None:
-            from fastembed import TextEmbedding  # slow import: only when really needed
+            from embedder import OnnxEmbedder  # slow import (onnxruntime): only when really needed
 
-            model = TextEmbedding(matching.MODEL_NAME)  # loaded once, when the API starts
+            model = OnnxEmbedder()  # loaded once, when the API starts
 
             def embed_query(text):
                 return matching.embed(model, [text])[0]

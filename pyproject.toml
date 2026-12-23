@@ -5,20 +5,25 @@
 name = "pathfund"
 version = "0.1.0"
 requires-python = ">=3.14"
-# Only what the API needs at runtime (what api/, matching.py, validation/ and vercel_build.py
-# import). This is all Vercel installs, so keep it small: everything else goes in "dev".
+# Only what the API needs (what api/, matching.py, validation/, embedder.py and vercel_build.py
+# import). This is all Vercel installs, and the function must stay under 225 MB: everything
+# else goes in "dev". The API embeds with onnxruntime + tokenizers (embedder.py), not fastembed.
 dependencies = [
     "fastapi>=0.168.0",
-    "fastembed>=0.9.1",
+    "huggingface_hub>=1.33.0",  # vercel_build.py's download only; vercel.json leaves it out of the bundle
     "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
     "psycopg[binary]>=3.3.10",  # binary: Vercel's image has no libpq
     "pydantic>=2.14.4",
+    "tokenizers>=0.23.3,<1.0",  # <1.0 as fastembed requires: 1.0 changed the API, and the API
+                                # must tokenize with the same version as the loaders' fastembed
 ]
 
 [project.optional-dependencies]
 # Tests, lint, the local API server and the data pipeline (scrape, extract). Never deployed.
 # Local setup installs it through requirements.txt (-e .[dev]).
 dev = [
+    "fastembed>=0.9.1",  # the loaders and search.py embed with it; the API doesn't (embedder.py)
     "pytest",
     "ruff==0.17.7",  # pinned: CI's ruff job installs exactly this version
     "uvicorn",       # local `uvicorn api.main:app`; Vercel runs the app itself

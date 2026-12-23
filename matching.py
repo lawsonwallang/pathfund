@@ -268,7 +268,8 @@ def build_sql(kind, sort="relevance"):
 
 
 def embed(model, texts):
-    """Embed texts with the fastembed model; rows are L2-normalized."""
+    """Embed texts with model (fastembed's TextEmbedding or embedder.OnnxEmbedder); rows are
+    L2-normalized."""
     vectors = np.array(list(model.embed(texts)))
     # Normalize so a plain dot product equals cosine similarity
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)

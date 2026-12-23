@@ -3,7 +3,7 @@
   "functions": {
     "api/main.py": {
       "includeFiles": "model_cache/**",
-      "excludeFiles": "{web/**,tests/**,data/**}"
+      "excludeFiles": "{web/**,tests/**,data/**,model_cache/.cache/**,**/hf_xet/**,**/huggingface_hub/**,**/yaml/**,**/_yaml/**,**/fsspec/**,**/tqdm/**,**/onnxruntime/tools/**,**/onnxruntime/transformers/**,**/onnxruntime/quantization/**,**/onnxruntime/datasets/**,**/numpy/**/tests/**,**/*.pyi}"
     }
   }
 }
